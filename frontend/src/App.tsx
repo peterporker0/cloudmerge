@@ -21,6 +21,30 @@ type Drive = { id: string; google_email: string; display_name: string | null; pi
 type DriveResponse = { drives: Drive[] };
 type DriveFile = { id: string; name: string; mimeType: string; size: number; modifiedTime: string; createdTime: string; webViewLink: string; thumbnailLink: string; parents: string[]; starred: boolean; driveId: string; driveEmail: string };
 type FilesResponse = { files: DriveFile[]; drives: Array<{ driveId: string; driveEmail: string; nextPageToken: string | null; error?: string }> };
+type LocalUpload = { id: string; file: File; uploadId: string | null; uploadedBytes: number; status: 'queued'|'uploading'|'paused'|'failed'|'completed'|'cancelled'; error?: string };
+function openUploadDB(): Promise<IDBDatabase> {
+  return new Promise((resolve,reject) => {
+    const request = indexedDB.open('cloudmerge-upload-queue',1);
+    request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains('uploads')) request.result.createObjectStore('uploads',{keyPath:'id'}); };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open browser upload storage.'));
+  });
+}
+async function saveLocalUpload(item: LocalUpload) {
+  const db=await openUploadDB();
+  await new Promise<void>((resolve,reject)=>{const tx=db.transaction('uploads','readwrite');tx.objectStore('uploads').put(item);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});
+  db.close();
+}
+async function getLocalUploads(): Promise<LocalUpload[]> {
+  const db=await openUploadDB();
+  const rows=await new Promise<LocalUpload[]>((resolve,reject)=>{const tx=db.transaction('uploads','readonly');const req=tx.objectStore('uploads').getAll();req.onsuccess=()=>resolve(req.result as LocalUpload[]);req.onerror=()=>reject(req.error);});
+  db.close(); return rows;
+}
+async function removeLocalUpload(id:string) {
+  const db=await openUploadDB();
+  await new Promise<void>((resolve,reject)=>{const tx=db.transaction('uploads','readwrite');tx.objectStore('uploads').delete(id);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});
+  db.close();
+}
 function formatBytes(value: number) { if (!Number.isFinite(value) || value < 0) return '0 B'; const units = ['B','KB','MB','GB','TB']; let n=value, i=0; while(n>=1024 && i<units.length-1){n/=1024;i++;} return n.toFixed(i>=3?2:1)+' '+units[i]; }
 
 function App() {
@@ -40,68 +64,119 @@ function App() {
   const [loadingDrives, setLoadingDrives] = useState(true);
   const [apiError, setApiError] = useState('');
   const [connecting, setConnecting] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [uploadQueue, setUploadQueue] = useState<LocalUpload[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [uploadMessage, setUploadMessage] = useState('');
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadPaused, setUploadPaused] = useState(false);
-  const uploadIdRef = useRef<string | null>(null);
   const pauseUploadRef = useRef(false);
-  const cancelUploadRef = useRef(false);
-  const uploadSelectedFile = async () => {
-    if (!selectedFile || uploading) return;
-    setUploading(true); setUploadError(''); setUploadMessage(''); pauseUploadRef.current = false; cancelUploadRef.current = false; setUploadPaused(false);
+  const cancelUploadRef = useRef<string | null>(null);
+  const [restoringUploads, setRestoringUploads] = useState(true);
+  useEffect(() => {
+    void getLocalUploads().then(rows => setUploadQueue(rows.map(row => ({...row,status:row.status==='uploading'?'paused':row.status})).filter(row => row.status !== 'completed' && row.status !== 'cancelled')))
+      .catch(() => setUploadError('Browser storage could not restore previous uploads.'))
+      .finally(() => setRestoringUploads(false));
+  }, []);
+  const addFilesToQueue = async (files: File[]) => {
+    if (!files.length) return;
+    setUploadError(''); setUploadMessage('');
     try {
-      let uploadId = uploadIdRef.current;
-      let offset = 0;
-      const chunkSize = 8 * 1024 * 1024;
-      if (uploadId) {
-        const sr = await fetch(API_BASE + '/api/uploads/resumable/status?id=' + encodeURIComponent(uploadId), { credentials: 'include' });
-        if (!sr.ok) throw new Error('Upload session expired. Select the file again.');
-        const st = await sr.json() as { uploadedBytes?: number; size?: number; status?: string };
-        if (st.size !== selectedFile.size || st.status !== 'uploading') throw new Error('Upload session cannot be resumed. Select the file again.');
-        offset = Number(st.uploadedBytes || 0);
-      } else {
-        const sr = await fetch(API_BASE + '/api/uploads/resumable/start', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: selectedFile.name, mimeType: selectedFile.type || 'application/octet-stream', size: selectedFile.size }) });
-        const st = await sr.json() as { error?: string; uploadId?: string };
-        if (!sr.ok || !st.uploadId) throw new Error(st.error || 'Could not start upload.');
-        uploadId = st.uploadId; uploadIdRef.current = uploadId;
-      }
-      if (!uploadId) throw new Error('Could not create an upload session.');
-      while (offset < selectedFile.size) {
-        if (cancelUploadRef.current) return;
-        if (pauseUploadRef.current) { setUploadPaused(true); setUploading(false); return; }
-        const end = Math.min(offset + chunkSize, selectedFile.size) - 1;
-        const chunk = selectedFile.slice(offset, end + 1);
-        let sent = false; let lastError = 'Network error. Please retry.';
-        for (let attempt = 0; attempt < 3 && !sent; attempt++) {
-          try {
-            const r = await fetch(API_BASE + '/api/uploads/resumable/chunk', { method: 'POST', credentials: 'include', headers: { 'X-Upload-Id': uploadId, 'Content-Range': 'bytes ' + offset + '-' + end + '/' + selectedFile.size, 'Content-Type': 'application/octet-stream' }, body: chunk });
-            const d = await r.json() as { error?: string; complete?: boolean; nextOffset?: number; uploadedTo?: string; file?: DriveFile };
-            if (!r.ok) throw new Error(d.error || 'Chunk upload failed.');
-            offset = Number(d.nextOffset ?? end + 1); setUploadProgress(Math.min(100, Math.floor(offset / selectedFile.size * 100))); sent = true;
-            if (d.complete) {
-              setUploadMessage('Uploaded ' + (d.file?.name || selectedFile.name) + ' to ' + (d.uploadedTo || 'Google Drive') + '.');
-              setUploadProgress(100); setSelectedFile(null); uploadIdRef.current = null; setUploading(false);
-              await loadAccountData(); if (active === 'All files') await loadFiles(); return;
-            }
-          } catch (err) {
-            lastError = err instanceof Error ? err.message : lastError;
-            const status = await fetch(API_BASE + '/api/uploads/resumable/status?id=' + encodeURIComponent(uploadId), { credentials: 'include' });
-            if (status.ok) { const st = await status.json() as { uploadedBytes?: number }; if (Number(st.uploadedBytes || 0) > offset) { offset = Number(st.uploadedBytes); sent = true; } }
-            if (!sent && attempt < 2) await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
-          }
-        }
-        if (cancelUploadRef.current) return;
-        if (pauseUploadRef.current) { setUploadPaused(true); setUploading(false); return; }
-        if (!sent) throw new Error(lastError + ' Completed chunks are retained; retry the upload.');
-      }
-      setUploading(false);
-    } catch (err) { setUploadError(err instanceof Error ? err.message : 'Upload failed.'); setUploading(false); }
+      const additions: LocalUpload[] = files.map(file => ({id:crypto.randomUUID(),file,uploadId:null,uploadedBytes:0,status:'queued'}));
+      for (const item of additions) await saveLocalUpload(item);
+      setUploadQueue(current => [...current,...additions]);
+      setSelectedFiles([]);
+    } catch {
+      setUploadError('Could not save these files for persistent resume. Check available browser storage and try fewer or smaller files.');
+    }
   };
-  const pauseUpload = () => { pauseUploadRef.current = true; setUploadPaused(true); };
-  const cancelUpload = async () => { cancelUploadRef.current = true; const id = uploadIdRef.current; if (id) await fetch(API_BASE + '/api/uploads/resumable/cancel?id=' + encodeURIComponent(id), { method: 'POST', credentials: 'include' }); uploadIdRef.current = null; setSelectedFile(null); setUploadProgress(0); setUploadPaused(false); setUploading(false); setUploadError(''); setUploadMessage(''); };
+  const updateQueueItem = (id:string, patch:Partial<LocalUpload>) => setUploadQueue(current => current.map(item => item.id===id?{...item,...patch}:item));
+  const uploadOne = async (item:LocalUpload) => {
+    let uploadId=item.uploadId;
+    let offset=item.uploadedBytes || 0;
+    if(uploadId) {
+      const sr=await fetch(API_BASE+'/api/uploads/resumable/status?id='+encodeURIComponent(uploadId),{credentials:'include'});
+      if(!sr.ok) throw new Error('The saved Google upload session expired. Remove this item and add the file again.');
+      const st=await sr.json() as {uploadedBytes?:number;size?:number;status?:string};
+      if(st.size!==item.file.size || st.status!=='uploading') throw new Error('This upload session is no longer resumable. Add the file again.');
+      offset=Number(st.uploadedBytes||0);
+    } else {
+      const sr=await fetch(API_BASE+'/api/uploads/resumable/start',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:item.file.name,mimeType:item.file.type||'application/octet-stream',size:item.file.size})});
+      const st=await sr.json() as {error?:string;uploadId?:string};
+      if(!sr.ok||!st.uploadId) throw new Error(st.error||'Could not start upload.');
+      uploadId=st.uploadId;
+      item={...item,uploadId,uploadedBytes:0,status:'uploading'};
+      await saveLocalUpload(item); updateQueueItem(item.id,{uploadId,status:'uploading'});
+    }
+    if(!uploadId) throw new Error('Could not create an upload session.');
+    const chunkSize=8*1024*1024;
+    while(offset<item.file.size) {
+      if(cancelUploadRef.current===item.id) return 'cancelled' as const;
+      if(pauseUploadRef.current) { await saveLocalUpload({...item,uploadId,uploadedBytes:offset,status:'paused'}); return 'paused' as const; }
+      const end=Math.min(offset+chunkSize,item.file.size)-1;
+      const chunk=item.file.slice(offset,end+1);
+      let sent=false; let lastError='Network error. Please retry.';
+      for(let attempt=0;attempt<3&&!sent;attempt++) {
+        try {
+          const r=await fetch(API_BASE+'/api/uploads/resumable/chunk',{method:'POST',credentials:'include',headers:{'X-Upload-Id':uploadId,'Content-Range':'bytes '+offset+'-'+end+'/'+item.file.size,'Content-Type':'application/octet-stream'},body:chunk});
+          const d=await r.json() as {error?:string;complete?:boolean;nextOffset?:number;uploadedTo?:string};
+          if(!r.ok) throw new Error(d.error||'Chunk upload failed.');
+          offset=Number(d.nextOffset??end+1);
+          item={...item,uploadId,uploadedBytes:offset,status:'uploading'};
+          await saveLocalUpload(item); updateQueueItem(item.id,{uploadedBytes:offset,status:'uploading'});
+          sent=true;
+          if(d.complete) { await removeLocalUpload(item.id); setUploadMessage('Uploaded '+item.file.name+' to '+(d.uploadedTo||'Google Drive')+'.'); return 'completed' as const; }
+        } catch(err) {
+          lastError=err instanceof Error?err.message:lastError;
+          try {
+            const status=await fetch(API_BASE+'/api/uploads/resumable/status?id='+encodeURIComponent(uploadId),{credentials:'include'});
+            if(status.ok){const st=await status.json() as {uploadedBytes?:number};if(Number(st.uploadedBytes||0)>offset){offset=Number(st.uploadedBytes);item={...item,uploadId,uploadedBytes:offset,status:'uploading'};await saveLocalUpload(item);updateQueueItem(item.id,{uploadedBytes:offset});sent=true;}}
+          } catch {}
+          if(!sent&&attempt<2) await new Promise(resolve=>setTimeout(resolve,700*(attempt+1)));
+        }
+      }
+      if(cancelUploadRef.current===item.id) return 'cancelled' as const;
+      if(pauseUploadRef.current) { await saveLocalUpload({...item,uploadId,uploadedBytes:offset,status:'paused'}); return 'paused' as const; }
+      if(!sent) throw new Error(lastError+' Progress is saved; retry to resume.');
+    }
+    return 'completed' as const;
+  };
+  const runUploadQueue = async () => {
+    if(uploading) return;
+    setUploading(true); setUploadPaused(false); setUploadError(''); pauseUploadRef.current=false; cancelUploadRef.current=null;
+    try {
+      const pending=await getLocalUploads();
+      for(const item of pending) {
+        if(pauseUploadRef.current) break;
+        updateQueueItem(item.id,{status:'uploading',error:undefined});
+        try {
+          const result=await uploadOne({...item,status:'uploading'});
+          if(result==='completed') updateQueueItem(item.id,{status:'completed',uploadedBytes:item.file.size});
+          else if(result==='paused') {updateQueueItem(item.id,{status:'paused'});break;}
+          else {updateQueueItem(item.id,{status:'cancelled'});}
+        } catch(err) {
+          const message=err instanceof Error?err.message:'Upload failed.';
+          await saveLocalUpload({...item,status:'failed',error:message});
+          updateQueueItem(item.id,{status:'failed',error:message});
+          setUploadError(item.file.name+': '+message);
+        }
+      }
+      await loadAccountData();
+      if(active==='All files') await loadFiles();
+    } finally {setUploading(false);setUploadPaused(pauseUploadRef.current);}
+  };
+  const pauseUpload = () => {pauseUploadRef.current=true;setUploadPaused(true);};
+  const cancelUpload = async (id:string) => {
+    const item=uploadQueue.find(row=>row.id===id);
+    if(!item)return;
+    cancelUploadRef.current=id;
+    if(item.uploadId) await fetch(API_BASE+'/api/uploads/resumable/cancel?id='+encodeURIComponent(item.uploadId),{method:'POST',credentials:'include'});
+    await removeLocalUpload(id);
+    updateQueueItem(id,{status:'cancelled'});
+  };
+  const removeFinishedUpload = async (id:string) => {await removeLocalUpload(id).catch(()=>{});setUploadQueue(current=>current.filter(item=>item.id!==id));};
+
 
   const [files, setFiles] = useState<DriveFile[]>([]);
   const [loadingFiles, setLoadingFiles] = useState(false);
