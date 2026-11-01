@@ -32,7 +32,7 @@ function cookie(request: Request, name: string): string | null {
   return item ? decodeURIComponent(item.slice(name.length + 1)) : null;
 }
 function cookieHeader(value: string, maxAge: number) {
-  return `cm_session=${encodeURIComponent(value)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+  return `cm_session=${encodeURIComponent(value)}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=${maxAge}`;
 }
 async function sessionUser(request: Request, env: Env): Promise<string | null> {
   const token = cookie(request, "cm_session");
