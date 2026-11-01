@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Clapperboard, Cloud, Plus, Upload, Images, Trash2, CheckCircle2, RefreshCw, ExternalLink, Pause, Play, X, ShieldCheck, Moon, Sun, LayoutDashboard, Library, ListChecks, ChevronRight } from 'lucide-react';
 
-const API='https://cloudmerge-api.mr-sampath321.workers.dev';
+const API='';
 type Account={id:string;google_email:string;display_name:string|null;picture_url:string|null;connection_status:string};
 type QueueItem={id:string;file:File;accountId:string;uploadId:string|null;uploadedBytes:number;status:'queued'|'uploading'|'paused'|'failed'|'completed';error?:string};
 type PickedItem={id:string;type?:string;mediaFile?:{baseUrl?:string;mimeType?:string;filename?:string};createTime?:string};
