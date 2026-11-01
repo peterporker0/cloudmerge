@@ -404,7 +404,7 @@ html{scroll-behavior:smooth}
 .bulk-queue-actions .text-button{font-size:9px;padding:5px}
 .bulk-queue-footer{margin-top:12px}
 .drive-card-actions{display:flex;align-items:center;gap:10px;margin-left:auto}
-.drive-remove-button{border:1px solid var(--cm-line);border-radius:8px;padding:7px 10px;background:transparent;color:var(--cm-muted);font:600 9px inherit;cursor:pointer}
+.drive-remove-button{border:1px solid var(--cm-line);border-radius:8px;padding:7px 10px;background:transparent;color:var(--cm-muted);font-family:inherit;font-size:9px;font-weight:600;cursor:pointer}
 .drive-remove-button:hover{border-color:#d99b9b;color:#b35c5c;background:rgba(190,80,80,.06)}
 .drive-remove-button:disabled{opacity:.5;cursor:wait}
 @media(max-width:760px){.bulk-upload-modal{padding:22px 16px}.bulk-queue-item{grid-template-columns:minmax(0,1fr) 62px auto;gap:6px}.drive-card-actions{gap:5px;flex-direction:column;align-items:flex-end}.drive-remove-button{padding:6px 7px}}
