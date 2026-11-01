@@ -23,18 +23,8 @@
     box-shadow: 0 -8px 28px rgba(24,40,69,.09) !important;
     backdrop-filter: blur(20px);
   }
-  .photos-brand {
-    position: fixed !important;
-    inset: 0 0 auto 0 !important;
-    z-index: 51;
-    height: 56px;
-    padding: 0 16px !important;
-    background: rgba(255,255,255,.97);
-    border-bottom: 1px solid #e8edf5;
-  }
-  .photos-brand-mark { width: 32px !important; height: 32px !important; border-radius: 10px !important; }
-  .photos-brand>b { font-size: 16px !important; }
-  .photos-brand>b small { display: none !important; }
+  /* Keep the brand out of the fixed bottom bar so all five destinations fit. */
+  .photos-brand { display: none !important; }
   .photos-side-label, .photos-account-mini, .photos-add-side, .photos-side-bottom { display: none !important; }
   .photos-nav {
     flex: 1 1 0 !important;
