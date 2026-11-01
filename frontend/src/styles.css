@@ -318,3 +318,25 @@ html{scroll-behavior:smooth}
   .sidebar{overflow-y:auto}
   .sidebar-bottom{margin-top:24px}
 }
+
+
+/* Live connected Google Drive accounts */
+.connected-drive-list{display:grid;gap:12px}
+.connected-drive-card{display:flex;align-items:center;gap:14px;padding:17px 19px;background:#fff;border:1px solid #e6ebf3;border-radius:14px;box-shadow:var(--cm-shadow)}
+.connected-drive-avatar{width:43px;height:43px;flex:0 0 43px;border-radius:12px;background:#edf2ff;color:#5d79b8;display:grid;place-items:center;overflow:hidden}
+.connected-drive-avatar img{width:100%;height:100%;object-fit:cover}
+.connected-drive-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
+.connected-drive-info b{font-size:12px;color:#34435c}
+.connected-drive-info small{font-size:10px;color:#8996aa;overflow-wrap:anywhere}
+.drive-mini-bar{height:5px;max-width:260px;background:#edf1f7;border-radius:9px;overflow:hidden;margin-top:5px}
+.drive-mini-bar span{display:block;height:100%;background:#6f87b7;border-radius:9px}
+.drive-connected-status{font-size:10px;color:#38845e;background:#edf8f1;border-radius:20px;padding:6px 9px;white-space:nowrap}
+.api-error{margin:12px 0;padding:12px 14px;border:1px solid #f0d4d4;background:#fff7f7;color:#9b4141;border-radius:10px;font-size:11px}
+.api-error button{margin-left:8px;border:0;background:transparent;color:#526fae;font-weight:700;cursor:pointer}
+.dark-theme .connected-drive-card{background:linear-gradient(145deg,#172337,#141e2d);border-color:#2b3a50}
+.dark-theme .connected-drive-info b{color:#e1e9f6}
+.dark-theme .connected-drive-info small{color:#9aa9be}
+.dark-theme .drive-mini-bar{background:#29384e}
+.dark-theme .drive-connected-status{background:#18392e;color:#8dd1ad}
+.dark-theme .api-error{background:#351f27;border-color:#5a343d;color:#f0b4bd}
+@media(max-width:760px){.connected-drive-card{padding:14px 12px;gap:10px}.connected-drive-avatar{width:37px;height:37px;flex-basis:37px}.drive-connected-status{font-size:9px;padding:5px 7px}}
