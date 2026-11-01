@@ -1,0 +1,153 @@
+/* Mobile-first CloudMerge Photos navigation and layout overrides */
+@media (max-width: 760px) {
+  html, body, #root { min-height: 100%; }
+  body { overflow-x: hidden; }
+  .photos-app { min-height: 100dvh; overflow-x: clip; }
+  .photos-side {
+    position: fixed !important;
+    inset: auto 0 0 0 !important;
+    z-index: 50;
+    display: flex !important;
+    width: 100% !important;
+    height: calc(66px + env(safe-area-inset-bottom)) !important;
+    min-height: 66px !important;
+    padding: 5px 5px calc(5px + env(safe-area-inset-bottom)) !important;
+    flex-direction: row !important;
+    align-items: stretch !important;
+    justify-content: space-around !important;
+    gap: 2px !important;
+    overflow: visible !important;
+    background: rgba(255,255,255,.97) !important;
+    border: 0 !important;
+    border-top: 1px solid #e5eaf2 !important;
+    box-shadow: 0 -8px 28px rgba(24,40,69,.09) !important;
+    backdrop-filter: blur(20px);
+  }
+  .photos-brand {
+    position: fixed !important;
+    inset: 0 0 auto 0 !important;
+    z-index: 51;
+    height: 56px;
+    padding: 0 16px !important;
+    background: rgba(255,255,255,.97);
+    border-bottom: 1px solid #e8edf5;
+  }
+  .photos-brand-mark { width: 32px !important; height: 32px !important; border-radius: 10px !important; }
+  .photos-brand>b { font-size: 16px !important; }
+  .photos-brand>b small { display: none !important; }
+  .photos-side-label, .photos-account-mini, .photos-add-side, .photos-side-bottom { display: none !important; }
+  .photos-nav {
+    flex: 1 1 0 !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    min-height: 54px !important;
+    height: 54px !important;
+    margin: 0 !important;
+    padding: 5px 1px !important;
+    border-radius: 10px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 3px !important;
+    font-size: 9px !important;
+    line-height: 1.1 !important;
+    white-space: nowrap !important;
+    overflow: hidden;
+    transform: none !important;
+  }
+  .photos-nav svg { width: 17px !important; height: 17px !important; flex: 0 0 auto; }
+  .photos-nav-count { display: none !important; }
+  .photos-nav.active { box-shadow: inset 0 -2px 0 #6686cb !important; }
+  .photos-main {
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 56px 14px calc(82px + env(safe-area-inset-bottom)) !important;
+  }
+  .photos-top {
+    position: sticky !important;
+    top: 56px !important;
+    z-index: 20;
+    height: 48px !important;
+    min-height: 48px;
+    margin: 0 -14px 0;
+    padding: 0 14px;
+    background: rgba(247,249,253,.95) !important;
+  }
+  .photos-breadcrumb { font-size: 10px !important; gap: 5px !important; }
+  .photos-top-actions { gap: 7px !important; }
+  .photos-secure-pill { display: none !important; }
+  .photos-top-add { height: 32px !important; font-size: 10px !important; }
+  .photos-icon { width: 32px; height: 32px; }
+  .photos-welcome {
+    margin: 16px 0 24px !important;
+    min-height: 0 !important;
+    padding: 25px 21px !important;
+    border-radius: 16px !important;
+  }
+  .photos-welcome h1 { font-size: clamp(29px, 8vw, 37px) !important; line-height: 1.12 !important; letter-spacing: -1.4px !important; }
+  .photos-welcome p { max-width: 34ch; font-size: 12px; line-height: 1.55; }
+  .photos-hero-art { display: none !important; }
+  .photos-section { min-width: 0; }
+  .photos-section-head { align-items: stretch !important; flex-direction: column !important; gap: 12px !important; margin-bottom: 14px !important; }
+  .photos-section-head h2 { font-size: 17px !important; }
+  .photos-section-head p { font-size: 11px !important; line-height: 1.5; }
+  .photos-section-head>button { align-self: flex-start; min-height: 39px; }
+  .photos-upload-panel { padding: 15px !important; border-radius: 14px !important; }
+  .photos-upload-row { display: flex !important; flex-direction: column !important; gap: 13px !important; }
+  .photos-select-label { width: 100%; font-size: 11px; }
+  .photos-select-label select { width: 100% !important; min-height: 42px !important; font-size: 12px !important; }
+  .photos-file-picker { width: 100%; min-height: 142px !important; padding: 18px 12px !important; text-align: center; }
+  .photos-file-picker b { font-size: 12px; }
+  .photos-file-picker small { font-size: 10px; line-height: 1.45; }
+  .photos-upload-actions { display: grid !important; grid-template-columns: 1fr !important; gap: 9px !important; }
+  .photos-upload-actions button { width: 100%; min-height: 42px; justify-content: center; }
+  .photos-queue { min-width: 0; }
+  .photos-queue-head { align-items: flex-start !important; flex-direction: column; gap: 5px; }
+  .photos-queue-head span { font-size: 10px; line-height: 1.4; }
+  .photos-queue-toolbar { align-items: stretch !important; }
+  .photos-queue-toolbar label { align-items: flex-start !important; flex-direction: column; gap: 7px !important; }
+  .photos-queue-toolbar select, .photos-history-filter select { width: 100%; max-width: none !important; min-height: 39px; }
+  .photos-queue-item { grid-template-columns: minmax(0,1fr) 28px !important; gap: 7px !important; }
+  .photos-item-progress { display: block !important; }
+  .photos-queue-file>b { font-size: 11px !important; }
+  .photos-transfer-meta { font-size: 9px !important; }
+  .photos-account-grid { grid-template-columns: minmax(0,1fr) !important; }
+  .photos-account-card { min-width: 0; padding: 16px !important; }
+  .photos-account-foot { flex-wrap: wrap; gap: 10px; }
+  .photos-storage-grid { grid-template-columns: minmax(0,1fr) !important; gap: 11px !important; }
+  .photos-storage-card { min-width: 0; padding: 16px !important; }
+  .photos-aggregate-card { padding: 17px !important; }
+  .photos-aggregate-heading h3 { font-size: 19px !important; }
+  .photos-aggregate-numbers { grid-template-columns: repeat(3,minmax(0,1fr)) !important; gap: 8px !important; }
+  .photos-aggregate-numbers strong { font-size: clamp(15px,4.6vw,21px) !important; letter-spacing: -.6px !important; }
+  .photos-aggregate-numbers small { font-size: 9px !important; }
+  .photos-aggregate-foot { flex-direction: column !important; gap: 5px !important; }
+  .photos-overview-stats { grid-template-columns: 1fr !important; gap: 9px !important; }
+  .photos-overview-stats button { padding: 14px !important; }
+  .photos-history-filter { padding: 10px !important; }
+  .photos-history-filter label { align-items: stretch !important; flex-direction: column; gap: 7px !important; }
+  .photos-activity-row { align-items: flex-start !important; gap: 8px !important; padding: 13px 11px !important; }
+  .photos-activity-row>div { min-width: 0; flex: 1; }
+  .photos-activity-row small { overflow-wrap: anywhere; line-height: 1.45; }
+  .photos-activity-status { flex: 0 0 auto; font-size: 9px !important; padding: 5px 7px !important; }
+  .photos-picker-pending { align-items: stretch !important; flex-direction: column; gap: 10px; line-height: 1.5; }
+  .photos-picker-pending button { justify-content: center; min-height: 40px; }
+  .photos-alert { margin: 12px 0 18px !important; font-size: 11px !important; line-height: 1.5; overflow-wrap: anywhere; }
+  .photos-footer { padding: 17px 0 8px !important; font-size: 9px !important; line-height: 1.6; }
+  .photos-app.dark .photos-side, .photos-app.dark .photos-brand { background: rgba(20,29,45,.98) !important; border-color: #303e54 !important; }
+  .photos-app.dark .photos-top { background: rgba(21,26,38,.96) !important; }
+}
+@media (max-width: 390px) {
+  .photos-main { padding-left: 11px !important; padding-right: 11px !important; }
+  .photos-top { margin-left: -11px !important; margin-right: -11px !important; padding-left: 11px !important; padding-right: 11px !important; }
+  .photos-nav { font-size: 8px !important; }
+  .photos-nav svg { width: 16px !important; height: 16px !important; }
+  .photos-welcome { padding: 22px 17px !important; }
+  .photos-aggregate-numbers { gap: 5px !important; }
+}
+@media (min-width: 761px) and (max-width: 1050px) {
+  .photos-side { width: 210px !important; }
+  .photos-main { margin-left: 210px !important; width: calc(100% - 210px) !important; padding-left: 20px !important; padding-right: 20px !important; }
+}
