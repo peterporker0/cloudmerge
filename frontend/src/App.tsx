@@ -68,6 +68,7 @@ function App() {
         if (!sr.ok || !st.uploadId) throw new Error(st.error || 'Could not start upload.');
         uploadId = st.uploadId; uploadIdRef.current = uploadId;
       }
+      if (!uploadId) throw new Error('Could not create an upload session.');
       while (offset < selectedFile.size) {
         if (cancelUploadRef.current) return;
         if (pauseUploadRef.current) { setUploadPaused(true); setUploading(false); return; }
