@@ -64,7 +64,7 @@ function App() {
   const [loadingDrives, setLoadingDrives] = useState(true);
   const [apiError, setApiError] = useState('');
   const [connecting, setConnecting] = useState(false);
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [disconnectingDrive, setDisconnectingDrive] = useState<string | null>(null);
   const [uploadQueue, setUploadQueue] = useState<LocalUpload[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -86,7 +86,6 @@ function App() {
       const additions: LocalUpload[] = files.map(file => ({id:crypto.randomUUID(),file,uploadId:null,uploadedBytes:0,status:'queued'}));
       for (const item of additions) await saveLocalUpload(item);
       setUploadQueue(current => [...current,...additions]);
-      setSelectedFiles([]);
     } catch {
       setUploadError('Could not save these files for persistent resume. Check available browser storage and try fewer or smaller files.');
     }
@@ -229,6 +228,18 @@ function App() {
     setConnecting(true);
     window.location.href = API_BASE + '/api/auth/google/start?intent=' + (userEmail ? 'link' : 'login');
   };
+  const disconnectDrive = async (drive: Drive) => {
+    if (!window.confirm('Remove '+drive.google_email+' from CloudMerge? Its files will remain in Google Drive, but this account will no longer be available here.')) return;
+    setDisconnectingDrive(drive.id); setApiError('');
+    try {
+      const response=await fetch(API_BASE+'/api/drives/disconnect',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({driveId:drive.id})});
+      const data=await response.json() as {error?:string};
+      if(!response.ok) throw new Error(data.error||'Could not disconnect this Google account.');
+      await loadAccountData();
+      if(active==='All files') await loadFiles();
+    } catch(error) { setApiError(error instanceof Error?error.message:'Unable to disconnect Google account.'); }
+    finally {setDisconnectingDrive(null);}
+  };
   const today = new Intl.DateTimeFormat('en-US', {
     weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
   }).format(new Date()).toUpperCase();
@@ -279,7 +290,7 @@ function App() {
           </div>
         </section>
         <div className="section-header"><div><h2>Connected drives</h2><p>Manage all your Google accounts from one place.</p></div><button className="text-button" onClick={() => setActive('Connected drives')}>View all →</button></div>
-        {drives.length > 0 ? <section className="connected-drive-list">{drives.map(drive => <article className="connected-drive-card" key={drive.id}><div className="connected-drive-avatar">{drive.picture_url ? <img src={drive.picture_url} alt="" /> : <HardDrive size={20} />}</div><div className="connected-drive-info"><b>{drive.display_name || drive.google_email}</b><small>{drive.google_email}</small><div className="drive-mini-bar"><span style={{ width: (drive.total_storage_bytes ? Math.min(100, Number(drive.used_storage_bytes || 0) / Number(drive.total_storage_bytes) * 100) : 0) + '%' }} /></div><small>{formatBytes(Number(drive.used_storage_bytes || 0))} used of {formatBytes(Number(drive.total_storage_bytes || 0))}</small></div><span className="drive-connected-status">Connected</span></article>)}</section> : <section className="empty-drives"><div className="empty-illustration"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="drive-stack"><div className="drive-top"><Cloud size={25} /></div><div className="drive-base" /></div><div className="plus-bubble"><Plus size={15} /></div></div><h3>Your cloud starts here</h3><p>Connect your first Google Drive account to bring your storage together. You can add more accounts anytime.</p><button className="button-primary" onClick={() => setShowConnect(true)}><Plus size={16} /> Connect Google Drive</button><div className="secure-note"><ShieldCheck size={14} /> Your files stay in your Google Drive accounts</div></section>}
+        {drives.length > 0 ? <section className="connected-drive-list">{drives.map(drive => <article className="connected-drive-card" key={drive.id}><div className="connected-drive-avatar">{drive.picture_url ? <img src={drive.picture_url} alt="" /> : <HardDrive size={20} />}</div><div className="connected-drive-info"><b>{drive.display_name || drive.google_email}</b><small>{drive.google_email}</small><div className="drive-mini-bar"><span style={{ width: (drive.total_storage_bytes ? Math.min(100, Number(drive.used_storage_bytes || 0) / Number(drive.total_storage_bytes) * 100) : 0) + '%' }} /></div><small>{formatBytes(Number(drive.used_storage_bytes || 0))} used of {formatBytes(Number(drive.total_storage_bytes || 0))}</small></div><div className="drive-card-actions"><span className="drive-connected-status">Connected</span><button className="drive-remove-button" onClick={()=>void disconnectDrive(drive)} disabled={disconnectingDrive===drive.id}>{disconnectingDrive===drive.id?'Removing…':'Remove account'}</button></div></article>)}</section> : <section className="empty-drives"><div className="empty-illustration"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="drive-stack"><div className="drive-top"><Cloud size={25} /></div><div className="drive-base" /></div><div className="plus-bubble"><Plus size={15} /></div></div><h3>Your cloud starts here</h3><p>Connect your first Google Drive account to bring your storage together. You can add more accounts anytime.</p><button className="button-primary" onClick={() => setShowConnect(true)}><Plus size={16} /> Connect Google Drive</button><div className="secure-note"><ShieldCheck size={14} /> Your files stay in your Google Drive accounts</div></section>}
         {apiError && <p className="api-error" role="alert">{apiError} <button onClick={() => void loadAccountData()}>Retry</button></p>}
         <div className="section-header files-heading"><div><h2>Quick access</h2><p>Pick up where you left off.</p></div></div>
         <section className="quick-grid">
