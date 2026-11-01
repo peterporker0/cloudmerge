@@ -1,26 +1,192 @@
 export interface Env {
   DB: D1Database;
   APP_ENV: string;
+  FRONTEND_URL: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
+  GOOGLE_REDIRECT_URI: string;
   TOKEN_ENCRYPTION_KEY: string;
   SESSION_SECRET: string;
 }
 
+const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
+const GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo";
+const DRIVE_ABOUT = "https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink),storageQuota(limit,usage,usageInDrive,usageInDriveTrash)";
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
+const SESSION_SECONDS = 60 * 60 * 24 * 30;
+
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
-  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
 });
+const redirect = (url: string, headers?: HeadersInit) => new Response(null, { status: 302, headers: { location: url, ...Object.fromEntries(new Headers(headers)) } });
+const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+const random = (size = 32) => { const bytes = crypto.getRandomValues(new Uint8Array(size)); return b64url(bytes); };
+const sha256 = async (value: string) => b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
+const enc = new TextEncoder();
+
+function cookie(request: Request, name: string): string | null {
+  const raw = request.headers.get("cookie") || "";
+  const item = raw.split(";").map(v => v.trim()).find(v => v.startsWith(name + "="));
+  return item ? decodeURIComponent(item.slice(name.length + 1)) : null;
+}
+function cookieHeader(value: string, maxAge: number) {
+  return `cm_session=${encodeURIComponent(value)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+}
+async function sessionUser(request: Request, env: Env): Promise<string | null> {
+  const token = cookie(request, "cm_session");
+  if (!token) return null;
+  const hash = await sha256(token);
+  const row = await env.DB.prepare("SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?").bind(hash, Math.floor(Date.now() / 1000)).first<{ user_id: string }>();
+  return row?.user_id || null;
+}
+async function encryptToken(value: string, keyText: string): Promise<string> {
+  const raw = Uint8Array.from(atob(keyText), c => c.charCodeAt(0));
+  if (raw.length !== 32) throw new Error("TOKEN_ENCRYPTION_KEY must be base64-encoded 32 bytes");
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(value));
+  return b64url(new Uint8Array([...iv, ...new Uint8Array(ciphertext)]));
+}
+async function cors(request: Request, env: Env, response: Response) {
+  const origin = request.headers.get("Origin");
+  const allowed = env.FRONTEND_URL.replace(/\/$/, "");
+  const headers = new Headers(response.headers);
+  if (origin === allowed) {
+    headers.set("access-control-allow-origin", origin);
+    headers.set("access-control-allow-credentials", "true");
+    headers.set("vary", "Origin");
+  }
+  headers.set("access-control-allow-methods", "GET,POST,OPTIONS");
+  headers.set("access-control-allow-headers", "content-type");
+  return new Response(response.body, { status: response.status, headers });
+}
+async function beginOAuth(request: Request, env: Env, intent: "login" | "link") {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_REDIRECT_URI) return json({ error: "Google OAuth is not configured yet" }, 503);
+  const userId = intent === "link" ? await sessionUser(request, env) : null;
+  if (intent === "link" && !userId) return json({ error: "Sign in before linking another Drive account" }, 401);
+  const state = random();
+  const verifier = random(48);
+  const challenge = await sha256(verifier);
+  await env.DB.prepare("INSERT INTO oauth_states (state_hash,user_id,code_verifier,intent,expires_at) VALUES (?,?,?,?,?)")
+    .bind(await sha256(state), userId, verifier, intent, Math.floor(Date.now() / 1000) + 600).run();
+  const params = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID,
+    redirect_uri: env.GOOGLE_REDIRECT_URI,
+    response_type: "code",
+    scope: `openid email profile ${DRIVE_SCOPE}`,
+    access_type: "offline",
+    prompt: "select_account consent",
+    include_granted_scopes: "true",
+    state,
+    code_challenge: challenge,
+    code_challenge_method: "S256"
+  });
+  return redirect(`${GOOGLE_AUTH}?${params.toString()}`);
+}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method === 'GET' && url.pathname === '/api/health') {
-      return json({ service: 'cloudmerge-api', status: 'ok', environment: env.APP_ENV });
+    if (request.method === "OPTIONS") return cors(request, env, new Response(null, { status: 204 }));
+    let response: Response;
+
+    if (request.method === "GET" && url.pathname === "/api/health") {
+      response = json({ service: "cloudmerge-api", status: "ok", environment: env.APP_ENV });
+    } else if (request.method === "GET" && url.pathname === "/api/auth/google/start") {
+      response = await beginOAuth(request, env, url.searchParams.get("intent") === "link" ? "link" : "login");
+    } else if (request.method === "GET" && url.pathname === "/api/auth/google/callback") {
+      const state = url.searchParams.get("state");
+      const code = url.searchParams.get("code");
+      if (!state || !code) response = json({ error: "Missing OAuth state or authorization code" }, 400);
+      else {
+        const stateHash = await sha256(state);
+        const oauth = await env.DB.prepare("SELECT user_id,code_verifier,intent FROM oauth_states WHERE state_hash = ? AND expires_at > ?")
+          .bind(stateHash, Math.floor(Date.now() / 1000)).first<{ user_id: string | null; code_verifier: string; intent: "login" | "link" }>();
+        await env.DB.prepare("DELETE FROM oauth_states WHERE state_hash = ?").bind(stateHash).run();
+        if (!oauth) response = json({ error: "OAuth state expired or invalid. Please try again." }, 400);
+        else {
+          const tokenResponse = await fetch(GOOGLE_TOKEN, {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              code,
+              client_id: env.GOOGLE_CLIENT_ID,
+              client_secret: env.GOOGLE_CLIENT_SECRET,
+              redirect_uri: env.GOOGLE_REDIRECT_URI,
+              grant_type: "authorization_code",
+              code_verifier: oauth.code_verifier
+            })
+          });
+          const tokens = await tokenResponse.json() as { access_token?: string; refresh_token?: string; expires_in?: number; error?: string };
+          if (!tokenResponse.ok || !tokens.access_token) response = json({ error: "Google token exchange failed", detail: tokens.error || "Unknown error" }, 502);
+          else {
+            const profileResponse = await fetch(GOOGLE_USERINFO, { headers: { authorization: `Bearer ${tokens.access_token}` } });
+            const profile = await profileResponse.json() as { sub?: string; email?: string; name?: string; picture?: string };
+            const driveResponse = await fetch(DRIVE_ABOUT, { headers: { authorization: `Bearer ${tokens.access_token}` } });
+            const drive = await driveResponse.json() as { user?: { displayName?: string; emailAddress?: string; photoLink?: string }; storageQuota?: { limit?: string; usage?: string } };
+            if (!profileResponse.ok || !profile.sub || !profile.email || !driveResponse.ok) response = json({ error: "Unable to read Google account or Drive details" }, 502);
+            else {
+              let userId = oauth.user_id;
+              if (oauth.intent === "login") {
+                const existing = await env.DB.prepare("SELECT id FROM users WHERE google_subject = ?").bind(profile.sub).first<{ id: string }>();
+                userId = existing?.id || crypto.randomUUID();
+                await env.DB.prepare("INSERT INTO users (id,google_subject,email) VALUES (?,?,?) ON CONFLICT(google_subject) DO UPDATE SET email=excluded.email")
+                  .bind(userId, profile.sub, profile.email).run();
+              }
+              if (!userId) response = json({ error: "Unable to resolve CloudMerge user" }, 500);
+              else {
+                const existingDrive = await env.DB.prepare("SELECT id,encrypted_refresh_token FROM connected_drives WHERE user_id = ? AND google_subject = ?")
+                  .bind(userId, profile.sub).first<{ id: string; encrypted_refresh_token: string }>();
+                const refreshToken = tokens.refresh_token;
+                if (!refreshToken && !existingDrive) response = json({ error: "Google did not return a refresh token. Revoke CloudMerge access in your Google Account and retry." }, 400);
+                else {
+                  const driveId = existingDrive?.id || crypto.randomUUID();
+                  const encryptedRefresh = refreshToken ? await encryptToken(refreshToken, env.TOKEN_ENCRYPTION_KEY) : existingDrive!.encrypted_refresh_token;
+                  const encryptedAccess = await encryptToken(tokens.access_token, env.TOKEN_ENCRYPTION_KEY);
+                  const expires = new Date(Date.now() + (tokens.expires_in || 3600) * 1000).toISOString();
+                  await env.DB.prepare(`INSERT INTO connected_drives (id,user_id,google_subject,google_email,display_name,picture_url,encrypted_access_token,encrypted_refresh_token,token_expiry,total_storage_bytes,used_storage_bytes,connection_status,last_synced_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,'connected',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                    ON CONFLICT(user_id,google_subject) DO UPDATE SET google_email=excluded.google_email,display_name=excluded.display_name,picture_url=excluded.picture_url,encrypted_access_token=excluded.encrypted_access_token,encrypted_refresh_token=excluded.encrypted_refresh_token,token_expiry=excluded.token_expiry,total_storage_bytes=excluded.total_storage_bytes,used_storage_bytes=excluded.used_storage_bytes,connection_status='connected',last_synced_at=excluded.last_synced_at`)
+                    .bind(driveId,userId,profile.sub,profile.email,drive.user?.displayName || profile.name || null,drive.user?.photoLink || profile.picture || null,encryptedAccess,encryptedRefresh,expires,drive.storageQuota?.limit ? Number(drive.storageQuota.limit) : null,drive.storageQuota?.usage ? Number(drive.storageQuota.usage) : 0).run();
+                  let sessionToken: string | null = null;
+                  if (oauth.intent === "login") {
+                    sessionToken = random(48);
+                    await env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,?)")
+                      .bind(await sha256(sessionToken),userId,Math.floor(Date.now()/1000)+SESSION_SECONDS).run();
+                  }
+                  const headers = new Headers({ location: `${env.FRONTEND_URL.replace(/\/$/,"")}/?google_connected=1`, "cache-control": "no-store" });
+                  if (sessionToken) headers.append("set-cookie", cookieHeader(sessionToken, SESSION_SECONDS));
+                  response = new Response(null, { status: 302, headers });
+                }
+              }
+            }
+          }
+        }
+      }
+    } else if (request.method === "GET" && url.pathname === "/api/me") {
+      const userId = await sessionUser(request, env);
+      if (!userId) response = json({ user: null }, 401);
+      else {
+        const user = await env.DB.prepare("SELECT id,email FROM users WHERE id = ?").bind(userId).first();
+        response = json({ user });
+      }
+    } else if (request.method === "GET" && url.pathname === "/api/drives") {
+      const userId = await sessionUser(request, env);
+      if (!userId) response = json({ error: "Unauthorized" }, 401);
+      else {
+        const { results } = await env.DB.prepare("SELECT id,google_email,display_name,picture_url,total_storage_bytes,used_storage_bytes,connection_status,last_synced_at FROM connected_drives WHERE user_id = ? ORDER BY created_at")
+          .bind(userId).all();
+        response = json({ drives: results });
+      }
+    } else if (request.method === "POST" && url.pathname === "/api/auth/logout") {
+      const token = cookie(request, "cm_session");
+      if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+      response = new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json", "set-cookie": "cm_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0", "cache-control": "no-store" } });
+    } else {
+      response = json({ error: "Not found" }, 404);
     }
-    if (url.pathname.startsWith('/api/')) {
-      return json({ error: 'Not implemented yet', phase: 1 }, 501);
-    }
-    return json({ error: 'Not found' }, 404);
-  },
+    return cors(request, env, response);
+  }
 };
