@@ -236,6 +236,122 @@ export default {
           .bind(userId).all();
         response = json({ drives: results });
       }
+    } else if (url.pathname.startsWith("/api/photos/uploads/")) {
+      const userId = await sessionUser(request, env);
+      if (!userId) response = json({ error: "Unauthorized" }, 401);
+      else {
+        try {
+          if (request.method === "POST" && url.pathname === "/api/photos/uploads/start") {
+            const input = await request.json() as { accountId?: string; name?: string; mimeType?: string; size?: number };
+            const name = String(input.name || "").slice(0, 255);
+            const mimeType = String(input.mimeType || "");
+            const size = Number(input.size || 0);
+            if (!name || !(mimeType.startsWith("image/") || mimeType.startsWith("video/")) || !Number.isSafeInteger(size) || size <= 0 || (mimeType.startsWith("image/") && size > 200 * 1024 * 1024) || (mimeType.startsWith("video/") && size > 20 * 1024 * 1024 * 1024)) {
+              response = json({ error: "Choose a valid photo (up to 200 MB) or video (up to 20 GB)." }, 400);
+            } else {
+              const account = await env.DB.prepare("SELECT id,encrypted_access_token,encrypted_refresh_token,token_expiry FROM connected_drives WHERE id=? AND user_id=? AND connection_status='connected'")
+                .bind(String(input.accountId || ""), userId).first<{id:string;encrypted_access_token:string|null;encrypted_refresh_token:string;token_expiry:string|null}>();
+              if (!account) response = json({ error: "Connected Google Photos account not found." }, 404);
+              else {
+                const token = await accessTokenForDrive(env, account);
+                const start = await fetch(PHOTOS_LIBRARY + "/uploads", { method: "POST", headers: {
+                  authorization: "Bearer " + token, "content-length": "0", "x-goog-upload-command": "start",
+                  "x-goog-upload-content-type": mimeType, "x-goog-upload-protocol": "resumable", "x-goog-upload-raw-size": String(size)
+                }});
+                const uploadUrl = start.headers.get("x-goog-upload-url");
+                if (!start.ok || !uploadUrl) response = json({ error: "Google Photos could not start the upload.", detail: await start.text() }, 502);
+                else {
+                  const id = crypto.randomUUID();
+                  const encryptedUri = await encryptToken(uploadUrl, env.TOKEN_ENCRYPTION_KEY);
+                  await env.DB.prepare("INSERT INTO resumable_uploads (id,user_id,drive_id,encrypted_session_uri,file_name,mime_type,file_size_bytes,uploaded_bytes,status,expires_at) VALUES (?,?,?,?,?,?,?,0,'uploading',?)")
+                    .bind(id,userId,account.id,encryptedUri,name,mimeType,size,Math.floor(Date.now()/1000)+7*24*60*60).run();
+                  await env.DB.prepare("INSERT INTO upload_history (id,user_id,drive_id,file_name,file_size_bytes,upload_status) VALUES (?,?,?,?,?,'uploading')")
+                    .bind(id,userId,account.id,name,size).run();
+                  response = json({ uploadId: id, uploadedBytes: 0 });
+                }
+              }
+            }
+          } else if (request.method === "POST" && url.pathname === "/api/photos/uploads/chunk") {
+            const id = String(request.headers.get("x-upload-id") || "");
+            const offset = Number(request.headers.get("x-upload-offset") || -1);
+            const row = await env.DB.prepare("SELECT id,drive_id,encrypted_session_uri,file_name,mime_type,file_size_bytes,uploaded_bytes,status FROM resumable_uploads WHERE id=? AND user_id=?")
+              .bind(id,userId).first<{id:string;drive_id:string;encrypted_session_uri:string;file_name:string;mime_type:string;file_size_bytes:number;uploaded_bytes:number;status:string}>();
+            if (!row || row.status !== "uploading") response = json({ error: "Upload session not found or no longer active." }, 404);
+            else if (!Number.isSafeInteger(offset) || offset !== row.uploaded_bytes) response = json({ error: "Upload offset does not match the saved session.", expectedOffset: row.uploaded_bytes }, 409);
+            else {
+              const chunk = await request.arrayBuffer();
+              if (!chunk.byteLength || offset + chunk.byteLength > row.file_size_bytes) response = json({ error: "Invalid upload chunk size." }, 400);
+              else {
+                const uploadUrl = await decryptToken(row.encrypted_session_uri, env.TOKEN_ENCRYPTION_KEY);
+                const final = offset + chunk.byteLength === row.file_size_bytes;
+                const upstream = await fetch(uploadUrl, { method: "POST", headers: {
+                  "content-length": String(chunk.byteLength), "content-type": "application/octet-stream",
+                  "x-goog-upload-command": final ? "upload, finalize" : "upload", "x-goog-upload-offset": String(offset)
+                }, body: chunk });
+                if (!upstream.ok) response = json({ error: "Google Photos rejected the upload chunk.", detail: await upstream.text() }, 502);
+                else if (final) {
+                  const uploadToken = (await upstream.text()).trim();
+                  if (!uploadToken) response = json({ error: "Google Photos did not return an upload token." }, 502);
+                  else {
+                    const account = await env.DB.prepare("SELECT id,encrypted_access_token,encrypted_refresh_token,token_expiry FROM connected_drives WHERE id=? AND user_id=? AND connection_status='connected'")
+                      .bind(row.drive_id,userId).first<{id:string;encrypted_access_token:string|null;encrypted_refresh_token:string;token_expiry:string|null}>();
+                    if (!account) response = json({ error: "Google Photos account was disconnected." }, 404);
+                    else {
+                      const token = await accessTokenForDrive(env, account);
+                      const created = await fetch(PHOTOS_LIBRARY + "/mediaItems:batchCreate", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+                        body: JSON.stringify({ newMediaItems: [{ description: "Uploaded with CloudMerge Photos", simpleMediaItem: { fileName: row.file_name, uploadToken } }] })
+                      });
+                      const result = await created.json() as { newMediaItemResults?: Array<{ status?: { message?: string }; mediaItem?: { id?: string } }>; error?: { message?: string } };
+                      const item = result.newMediaItemResults?.[0];
+                      if (!created.ok || !item?.mediaItem?.id) {
+                        const message = item?.status?.message || result.error?.message || "Google Photos could not create the media item.";
+                        await env.DB.batch([
+                          env.DB.prepare("UPDATE resumable_uploads SET status='failed' WHERE id=? AND user_id=?").bind(id,userId),
+                          env.DB.prepare("UPDATE upload_history SET upload_status='failed',error_message=? WHERE id=? AND user_id=?").bind(message,id,userId)
+                        ]);
+                        response = json({ error: message }, 502);
+                      } else {
+                        await env.DB.batch([
+                          env.DB.prepare("UPDATE resumable_uploads SET uploaded_bytes=?,status='completed' WHERE id=? AND user_id=?").bind(row.file_size_bytes,id,userId),
+                          env.DB.prepare("UPDATE upload_history SET upload_status='completed',google_file_id=?,completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND user_id=?").bind(item.mediaItem.id,id,userId)
+                        ]);
+                        response = json({ complete: true, nextOffset: row.file_size_bytes, mediaItemId: item.mediaItem.id });
+                      }
+                    }
+                  }
+                } else {
+                  const nextOffset = offset + chunk.byteLength;
+                  await env.DB.prepare("UPDATE resumable_uploads SET uploaded_bytes=? WHERE id=? AND user_id=?").bind(nextOffset,id,userId).run();
+                  response = json({ complete: false, nextOffset });
+                }
+              }
+            }
+          } else if (request.method === "GET" && url.pathname === "/api/photos/uploads/status") {
+            const id = String(url.searchParams.get("id") || "");
+            const row = await env.DB.prepare("SELECT id,drive_id,encrypted_session_uri,file_size_bytes,uploaded_bytes,status FROM resumable_uploads WHERE id=? AND user_id=?")
+              .bind(id,userId).first<{id:string;drive_id:string;encrypted_session_uri:string;file_size_bytes:number;uploaded_bytes:number;status:string}>();
+            if (!row) response = json({ error: "Upload session not found." }, 404);
+            else if (row.status !== "uploading") response = json({ status: row.status, uploadedBytes: row.uploaded_bytes });
+            else {
+              const uploadUrl = await decryptToken(row.encrypted_session_uri, env.TOKEN_ENCRYPTION_KEY);
+              const check = await fetch(uploadUrl, { method: "POST", headers: { "content-length": "0", "x-goog-upload-command": "query" } });
+              if (!check.ok) response = json({ error: "Could not resume the Google Photos upload.", detail: await check.text() }, 502);
+              else {
+                const received = Number(check.headers.get("x-goog-upload-size-received") || row.uploaded_bytes);
+                await env.DB.prepare("UPDATE resumable_uploads SET uploaded_bytes=? WHERE id=? AND user_id=?").bind(received,id,userId).run();
+                response = json({ status: "uploading", uploadedBytes: received, fileSizeBytes: row.file_size_bytes });
+              }
+            }
+          } else if (request.method === "POST" && url.pathname === "/api/photos/uploads/cancel") {
+            const id = String(url.searchParams.get("id") || "");
+            await env.DB.batch([
+              env.DB.prepare("UPDATE resumable_uploads SET status='cancelled' WHERE id=? AND user_id=? AND status='uploading'").bind(id,userId),
+              env.DB.prepare("UPDATE upload_history SET upload_status='cancelled' WHERE id=? AND user_id=? AND upload_status='uploading'").bind(id,userId)
+            ]);
+            response = json({ ok: true });
+          } else response = json({ error: "Not found" }, 404);
+        } catch (error) { response = json({ error: error instanceof Error ? error.message : "Photos upload failed." }, 500); }
+      }
     } else if (url.pathname.startsWith("/api/photos/picker/")) {
       const userId = await sessionUser(request, env);
       if (!userId) response = json({ error: "Unauthorized" }, 401);
