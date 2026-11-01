@@ -12,8 +12,9 @@ export interface Env {
 const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo";
-const DRIVE_ABOUT = "https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink),storageQuota(limit,usage,usageInDrive,usageInDriveTrash)";
-const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
+const PHOTOS_PICKER = "https://photospicker.googleapis.com/v1";
+const PHOTOS_LIBRARY = "https://photoslibrary.googleapis.com/v1";
+const PHOTOS_SCOPES = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly https://www.googleapis.com/auth/photoslibrary.appendonly";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -94,7 +95,7 @@ async function cors(request: Request, env: Env, response: Response) {
 async function beginOAuth(request: Request, env: Env, intent: "login" | "link") {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_REDIRECT_URI) return json({ error: "Google OAuth is not configured yet" }, 503);
   const userId = intent === "link" ? await sessionUser(request, env) : null;
-  if (intent === "link" && !userId) return json({ error: "Sign in before linking another Drive account" }, 401);
+  if (intent === "link" && !userId) return json({ error: "Sign in before linking another Google Photos account" }, 401);
   const state = random();
   const verifier = random(48);
   const challenge = await sha256(verifier);
@@ -104,7 +105,7 @@ async function beginOAuth(request: Request, env: Env, intent: "login" | "link") 
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: env.GOOGLE_REDIRECT_URI,
     response_type: "code",
-    scope: `openid email profile ${DRIVE_SCOPE}`,
+    scope: `openid email profile ${PHOTOS_SCOPES}`,
     access_type: "offline",
     prompt: "select_account consent",
     include_granted_scopes: "true",
@@ -153,9 +154,7 @@ export default {
           else {
             const profileResponse = await fetch(GOOGLE_USERINFO, { headers: { authorization: `Bearer ${tokens.access_token}` } });
             const profile = await profileResponse.json() as { sub?: string; email?: string; name?: string; picture?: string };
-            const driveResponse = await fetch(DRIVE_ABOUT, { headers: { authorization: `Bearer ${tokens.access_token}` } });
-            const drive = await driveResponse.json() as { user?: { displayName?: string; emailAddress?: string; photoLink?: string }; storageQuota?: { limit?: string; usage?: string } };
-            if (!profileResponse.ok || !profile.sub || !profile.email || !driveResponse.ok) response = json({ error: "Unable to read Google account or Drive details" }, 502);
+            if (!profileResponse.ok || !profile.sub || !profile.email) response = json({ error: "Unable to read Google account details" }, 502);
             else {
               let userId = oauth.user_id;
               if (oauth.intent === "login") {
@@ -178,7 +177,7 @@ export default {
                   await env.DB.prepare(`INSERT INTO connected_drives (id,user_id,google_subject,google_email,display_name,picture_url,encrypted_access_token,encrypted_refresh_token,token_expiry,total_storage_bytes,used_storage_bytes,connection_status,last_synced_at)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,'connected',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
                     ON CONFLICT(user_id,google_subject) DO UPDATE SET google_email=excluded.google_email,display_name=excluded.display_name,picture_url=excluded.picture_url,encrypted_access_token=excluded.encrypted_access_token,encrypted_refresh_token=excluded.encrypted_refresh_token,token_expiry=excluded.token_expiry,total_storage_bytes=excluded.total_storage_bytes,used_storage_bytes=excluded.used_storage_bytes,connection_status='connected',last_synced_at=excluded.last_synced_at`)
-                    .bind(driveId,userId,profile.sub,profile.email,drive.user?.displayName || profile.name || null,drive.user?.photoLink || profile.picture || null,encryptedAccess,encryptedRefresh,expires,drive.storageQuota?.limit ? Number(drive.storageQuota.limit) : null,drive.storageQuota?.usage ? Number(drive.storageQuota.usage) : 0).run();
+                    .bind(driveId,userId,profile.sub,profile.email,profile.name || null,profile.picture || null,encryptedAccess,encryptedRefresh,expires,null,null).run();
                   let sessionToken: string | null = null;
                   if (oauth.intent === "login") {
                     sessionToken = random(48);
@@ -226,13 +225,15 @@ export default {
             } catch { /* Local disconnection must still complete if Google's revoke endpoint is unavailable. */ }
             await env.DB.batch([
               env.DB.prepare("UPDATE resumable_uploads SET status='cancelled' WHERE drive_id=? AND user_id=? AND status='uploading'").bind(driveId,userId),
-              env.DB.prepare("UPDATE upload_history SET upload_status='cancelled',error_message='Google Drive account disconnected' WHERE drive_id=? AND user_id=? AND upload_status='uploading'").bind(driveId,userId),
+              env.DB.prepare("UPDATE upload_history SET upload_status='cancelled',error_message='Google Photos account disconnected' WHERE drive_id=? AND user_id=? AND upload_status='uploading'").bind(driveId,userId),
               env.DB.prepare("UPDATE connected_drives SET connection_status='disconnected',encrypted_access_token=NULL,encrypted_refresh_token='',token_expiry=NULL WHERE id=? AND user_id=?").bind(driveId,userId)
             ]);
-            response = json({ ok:true, message:"Google account disconnected. Files remain in the original Google Drive." });
+            response = json({ ok:true, message:"Google Photos account disconnected. Your original photos and videos remain in Google Photos." });
           }
         } catch (error) { response = json({ error:error instanceof Error?error.message:"Unable to disconnect Google account." },500); }
       }
+    } else if (url.pathname.startsWith("/api/files") || url.pathname.startsWith("/api/uploads")) {
+      response = json({ error: "Google Drive storage has been removed from CloudMerge. Use Google Photos features instead." }, 410);
     } else if (request.method === "GET" && url.pathname === "/api/files") {
       const userId = await sessionUser(request, env);
       if (!userId) response = json({ error: "Unauthorized" }, 401);
