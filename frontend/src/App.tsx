@@ -21,7 +21,7 @@ type Drive = { id: string; google_email: string; display_name: string | null; pi
 type DriveResponse = { drives: Drive[] };
 type DriveFile = { id: string; name: string; mimeType: string; size: number; modifiedTime: string; createdTime: string; webViewLink: string; thumbnailLink: string; parents: string[]; starred: boolean; driveId: string; driveEmail: string };
 type FilesResponse = { files: DriveFile[]; drives: Array<{ driveId: string; driveEmail: string; nextPageToken: string | null; error?: string }> };
-type LocalUpload = { id: string; file: File; uploadId: string | null; uploadedBytes: number; status: 'queued'|'uploading'|'paused'|'failed'|'completed'|'cancelled'; error?: string };
+type LocalUpload = { id: string; file: File; uploadId: string | null; uploadedBytes: number; createdAt: number; status: 'queued'|'uploading'|'paused'|'failed'|'completed'|'cancelled'; error?: string };
 function openUploadDB(): Promise<IDBDatabase> {
   return new Promise((resolve,reject) => {
     const request = indexedDB.open('cloudmerge-upload-queue',1);
@@ -38,7 +38,7 @@ async function saveLocalUpload(item: LocalUpload) {
 async function getLocalUploads(): Promise<LocalUpload[]> {
   const db=await openUploadDB();
   const rows=await new Promise<LocalUpload[]>((resolve,reject)=>{const tx=db.transaction('uploads','readonly');const req=tx.objectStore('uploads').getAll();req.onsuccess=()=>resolve(req.result as LocalUpload[]);req.onerror=()=>reject(req.error);});
-  db.close(); return rows;
+  db.close(); return rows.sort((a,b)=>a.createdAt-b.createdAt);
 }
 async function removeLocalUpload(id:string) {
   const db=await openUploadDB();
@@ -69,7 +69,6 @@ function App() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [uploadMessage, setUploadMessage] = useState('');
-  const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadPaused, setUploadPaused] = useState(false);
   const pauseUploadRef = useRef(false);
   const cancelUploadRef = useRef<string | null>(null);
@@ -83,7 +82,7 @@ function App() {
     if (!files.length) return;
     setUploadError(''); setUploadMessage('');
     try {
-      const additions: LocalUpload[] = files.map(file => ({id:crypto.randomUUID(),file,uploadId:null,uploadedBytes:0,status:'queued'}));
+      const additions: LocalUpload[] = files.map(file => ({id:crypto.randomUUID(),file,uploadId:null,uploadedBytes:0,createdAt:Date.now(),status:'queued'}));
       for (const item of additions) await saveLocalUpload(item);
       setUploadQueue(current => [...current,...additions]);
     } catch {
