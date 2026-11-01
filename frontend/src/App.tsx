@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Clapperboard, Cloud, Plus, Upload, Images, Trash2, CheckCircle2, RefreshCw, ExternalLink, Pause, Play, X, ShieldCheck, Moon, Sun, LayoutDashboard, Library, ListChecks, Sparkles, ChevronRight } from 'lucide-react';
+import { Camera, Clapperboard, Cloud, Plus, Upload, Images, Trash2, CheckCircle2, RefreshCw, ExternalLink, Pause, Play, X, ShieldCheck, Moon, Sun, LayoutDashboard, Library, ListChecks, ChevronRight } from 'lucide-react';
 
 const API='https://cloudmerge-api.mr-sampath321.workers.dev';
 type Account={id:string;google_email:string;display_name:string|null;picture_url:string|null;connection_status:string};
