@@ -67,3 +67,22 @@ CREATE TABLE IF NOT EXISTS user_preferences (
   warning_threshold_percent INTEGER NOT NULL DEFAULT 90 CHECK(warning_threshold_percent BETWEEN 50 AND 99),
   theme TEXT NOT NULL DEFAULT 'light' CHECK(theme IN ('light','dark','system'))
 );
+
+CREATE TABLE IF NOT EXISTS oauth_states (
+  state_hash TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  code_verifier TEXT NOT NULL,
+  intent TEXT NOT NULL CHECK(intent IN ('login','link')),
+  expires_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_states_expiry ON oauth_states(expires_at);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
