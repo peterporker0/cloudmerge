@@ -169,7 +169,7 @@ export default {
                 const existingDrive = await env.DB.prepare("SELECT id,encrypted_refresh_token FROM connected_drives WHERE user_id = ? AND google_subject = ?")
                   .bind(userId, profile.sub).first<{ id: string; encrypted_refresh_token: string }>();
                 const refreshToken = tokens.refresh_token;
-                if (!refreshToken && !existingDrive) response = json({ error: "Google did not return a refresh token. Revoke CloudMerge access in your Google Account and retry." }, 400);
+                if (!refreshToken && (!existingDrive || !existingDrive.encrypted_refresh_token)) response = json({ error: "Google did not return a refresh token. Revoke CloudMerge access in your Google Account and retry." }, 400);
                 else {
                   const driveId = existingDrive?.id || crypto.randomUUID();
                   const encryptedRefresh = refreshToken ? await encryptToken(refreshToken, env.TOKEN_ENCRYPTION_KEY) : existingDrive!.encrypted_refresh_token;
@@ -205,7 +205,7 @@ export default {
       const userId = await sessionUser(request, env);
       if (!userId) response = json({ error: "Unauthorized" }, 401);
       else {
-        const { results } = await env.DB.prepare("SELECT id,google_email,display_name,picture_url,total_storage_bytes,used_storage_bytes,connection_status,last_synced_at FROM connected_drives WHERE user_id = ? ORDER BY created_at")
+        const { results } = await env.DB.prepare("SELECT id,google_email,display_name,picture_url,total_storage_bytes,used_storage_bytes,connection_status,last_synced_at FROM connected_drives WHERE user_id = ? AND connection_status = 'connected' ORDER BY created_at")
           .bind(userId).all();
         response = json({ drives: results });
       }
