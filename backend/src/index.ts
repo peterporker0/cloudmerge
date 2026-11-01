@@ -124,6 +124,34 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/api/health") {
       response = json({ service: "cloudmerge-api", status: "ok", environment: env.APP_ENV });
+    } else if (url.pathname === "/api/files" || url.pathname.startsWith("/api/uploads") || url.pathname === "/api/drives") {
+      response = json({ error:"Google Drive features have been removed from CloudMerge Photos." },410);
+    } else if (request.method === "GET" && url.pathname === "/api/photos/accounts") {
+      const userId=await sessionUser(request,env);
+      if(!userId) response=json({error:"Unauthorized"},401);
+      else {
+        const {results}=await env.DB.prepare("SELECT id,google_email,display_name,picture_url,connection_status,last_synced_at FROM connected_drives WHERE user_id=? AND connection_status='connected' ORDER BY created_at").bind(userId).all();
+        response=json({accounts:results});
+      }
+    } else if (request.method === "POST" && url.pathname === "/api/photos/accounts/disconnect") {
+      const userId=await sessionUser(request,env);
+      if(!userId) response=json({error:"Unauthorized"},401);
+      else {
+        try {
+          const input=await request.json() as {accountId?:string};
+          const account=await env.DB.prepare("SELECT id,encrypted_refresh_token FROM connected_drives WHERE id=? AND user_id=? AND connection_status='connected'").bind(String(input.accountId||""),userId).first<{id:string;encrypted_refresh_token:string}>();
+          if(!account) response=json({error:"Google Photos account not found."},404);
+          else {
+            try {const rt=await decryptToken(account.encrypted_refresh_token,env.TOKEN_ENCRYPTION_KEY);await fetch("https://oauth2.googleapis.com/revoke",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({token:rt})});} catch {}
+            await env.DB.batch([
+              env.DB.prepare("UPDATE resumable_uploads SET status='cancelled' WHERE drive_id=? AND user_id=? AND status='uploading'").bind(account.id,userId),
+              env.DB.prepare("UPDATE upload_history SET upload_status='cancelled',error_message='Google Photos account disconnected' WHERE drive_id=? AND user_id=? AND upload_status='uploading'").bind(account.id,userId),
+              env.DB.prepare("UPDATE connected_drives SET connection_status='disconnected',encrypted_access_token=NULL,encrypted_refresh_token='',token_expiry=NULL WHERE id=? AND user_id=?").bind(account.id,userId)
+            ]);
+            response=json({ok:true});
+          }
+        } catch(error) {response=json({error:error instanceof Error?error.message:"Could not disconnect Google Photos account."},500);}
+      }
     } else if (request.method === "GET" && url.pathname === "/api/auth/google/start") {
       response = await beginOAuth(request, env, url.searchParams.get("intent") === "link" ? "link" : "login");
     } else if (request.method === "GET" && url.pathname === "/api/auth/google/callback") {
