@@ -40,6 +40,28 @@ function App() {
   const [loadingDrives, setLoadingDrives] = useState(true);
   const [apiError, setApiError] = useState('');
   const [connecting, setConnecting] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const [uploadMessage, setUploadMessage] = useState('');
+  const uploadSelectedFile = async () => {
+    if (!selectedFile || uploading) return;
+    setUploading(true); setUploadError(''); setUploadMessage('');
+    try {
+      const form = new FormData();
+      form.append('file', selectedFile);
+      const result = await fetch(API_BASE + '/api/uploads', { method: 'POST', body: form, credentials: 'include' });
+      const data = await result.json() as { error?: string; uploadedTo?: string; file?: DriveFile };
+      if (!result.ok) throw new Error(data.error || 'Upload failed.');
+      setUploadMessage('Uploaded ' + (data.file?.name || selectedFile.name) + ' to ' + (data.uploadedTo || 'your Google Drive') + '.');
+      setSelectedFile(null);
+      await loadAccountData();
+      if (active === 'All files') await loadFiles();
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : 'Upload failed. Please try again.');
+    } finally { setUploading(false); }
+  };
+
   const [files, setFiles] = useState<DriveFile[]>([]);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [filesError, setFilesError] = useState('');
@@ -155,7 +177,7 @@ function App() {
       </div>
     </main>
     {showConnect && <div className="modal-backdrop" onClick={() => setShowConnect(false)}><div className="modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowConnect(false)} aria-label="Close"><X size={18} /></button><div className="modal-symbol"><Cloud size={25} /></div><h2>Connect a Google Drive</h2><p>Authorize a Google account to view its storage and manage files from CloudMerge.</p><div className="permission-note"><ShieldCheck size={17} /><span><b>Secure Google authorization</b><small>You'll be redirected to Google's official sign-in and consent screen. No password is shared with CloudMerge.</small></span></div><button className="button-primary full" onClick={startGoogleConnect} disabled={connecting}>{connecting ? 'Redirecting to Google…' : 'Continue with Google ↗'}</button><small className="modal-footnote">You'll authorize your Google account securely through Google.</small></div></div>}
-    {showUpload && <div className="modal-backdrop" onClick={() => setShowUpload(false)}><div className="modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowUpload(false)} aria-label="Close"><X size={18} /></button><div className="modal-symbol upload-symbol"><UploadCloud size={25} /></div><h2>Upload your files</h2><p>Connect at least one Google Drive before uploading. Files will be stored directly in your selected Drive.</p><div className="upload-placeholder"><ArrowUpFromLine size={22} /><b>Ready when your drives are connected</b><small>No files are uploaded to CloudMerge servers.</small></div><button className="button-primary full" onClick={() => { setShowUpload(false); setShowConnect(true); }}><Plus size={16} /> Connect a Google Drive</button></div></div>}
+    {showUpload && <div className="modal-backdrop" onClick={() => !uploading && setShowUpload(false)}><div className="modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => !uploading && setShowUpload(false)} aria-label="Close"><X size={18} /></button><div className="modal-symbol upload-symbol"><UploadCloud size={25} /></div><h2>Upload your files</h2><p>CloudMerge will choose the connected Google Drive with the most available space that can fit your file.</p><label className="upload-picker"><UploadCloud size={22}/><b>{selectedFile ? selectedFile.name : 'Choose a file from your device'}</b><small>{selectedFile ? formatBytes(selectedFile.size) : 'Any file type · Maximum 90 MB per file in this version'}</small><input type="file" onChange={e => { setSelectedFile(e.target.files?.[0] || null); setUploadError(''); setUploadMessage(''); }} disabled={uploading}/></label>{uploadError && <p className="api-error" role="alert">{uploadError}</p>}{uploadMessage && <p className="upload-success" role="status">{uploadMessage}</p>}<div className="upload-destination-note"><ShieldCheck size={15}/> Your file is sent to Google Drive, not stored in CloudMerge.</div><button className="button-primary full" onClick={() => void uploadSelectedFile()} disabled={!selectedFile || uploading || drives.length === 0}>{uploading ? 'Uploading to Google Drive…' : 'Upload to best available Drive'}</button>{drives.length === 0 && <small className="modal-footnote">Connect a Google Drive before uploading.</small>}</div></div>}
   </div>;
 }
 export default App;
