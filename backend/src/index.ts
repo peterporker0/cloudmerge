@@ -12,7 +12,7 @@ export interface Env {
 const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo";
-const PHOTOS_PICKER = "https://photospicker.googleapis.com/v1";
+const DRIVE_ABOUT = "https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink),storageQuota(limit,usage,usageInDrive,usageInDriveTrash)"; // Retained only for legacy unreachable code; Drive routes return 410.\nconst PHOTOS_PICKER = "https://photospicker.googleapis.com/v1";
 const PHOTOS_LIBRARY = "https://photoslibrary.googleapis.com/v1";
 const PHOTOS_SCOPES = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly https://www.googleapis.com/auth/photoslibrary.appendonly";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
