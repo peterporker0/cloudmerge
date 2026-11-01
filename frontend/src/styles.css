@@ -554,3 +554,21 @@ html{scroll-behavior:smooth}
 .photos-app.dark .photos-storage-numbers span,.photos-app.dark .photos-storage-foot,.photos-app.dark .photos-storage-note,.photos-app.dark .photos-overview-stats span,.photos-app.dark .photos-activity-row small{color:#9eabc0}
 .photos-app.dark .photos-activity-row{border-color:#2b3850}
 @media(max-width:650px){.photos-overview-stats{grid-template-columns:1fr}.photos-storage-grid{grid-template-columns:1fr}.photos-storage-card{padding:16px}}
+
+/* Combined account storage summary */
+.photos-aggregate-card{margin:0 0 18px;padding:23px 25px;border:1px solid #dfe7f4;border-radius:17px;background:linear-gradient(120deg,#fff 0%,#f5f8ff 100%);box-shadow:0 10px 28px rgba(35,55,91,.07)}
+.photos-aggregate-heading{display:flex;justify-content:space-between;align-items:flex-start;color:#5874b3}
+.photos-aggregate-heading>div>span{font-size:9px;font-weight:800;letter-spacing:1.6px;color:#8293b2}
+.photos-aggregate-heading h3{font:800 21px Manrope,sans-serif;letter-spacing:-.5px;color:#263957;margin:6px 0 4px}
+.photos-aggregate-heading p{font-size:11px;color:#8996aa;margin:0}
+.photos-aggregate-numbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:22px 0 17px}
+.photos-aggregate-numbers>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.photos-aggregate-numbers small{font-size:10px;color:#8290a6;font-weight:700}
+.photos-aggregate-numbers strong{font:800 clamp(20px,2.4vw,30px) Manrope,sans-serif;color:#293e63;letter-spacing:-1px;overflow-wrap:anywhere}
+.photos-aggregate-foot{display:flex;justify-content:space-between;gap:12px;margin-top:9px;font-size:10px;color:#687fa9}
+.photos-aggregate-note{display:block;margin-top:15px;font-size:10px;line-height:1.55;color:#8d99ac}
+.photos-aggregate-loading{padding:20px 0 4px;color:#8794a8;font-size:12px}
+.photos-app.dark .photos-aggregate-card{background:linear-gradient(120deg,#202c41,#1b2638);border-color:#35445d}
+.photos-app.dark .photos-aggregate-heading h3,.photos-app.dark .photos-aggregate-numbers strong{color:#e4edfc}
+.photos-app.dark .photos-aggregate-heading p,.photos-app.dark .photos-aggregate-heading>div>span,.photos-app.dark .photos-aggregate-numbers small,.photos-app.dark .photos-aggregate-foot,.photos-app.dark .photos-aggregate-note,.photos-app.dark .photos-aggregate-loading{color:#a5b4cc}
+@media(max-width:650px){.photos-aggregate-card{padding:17px}.photos-aggregate-numbers{grid-template-columns:1fr;gap:13px;margin:17px 0}.photos-aggregate-numbers strong{font-size:24px}.photos-aggregate-foot{flex-direction:column;gap:5px}}
