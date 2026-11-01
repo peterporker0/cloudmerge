@@ -209,6 +209,30 @@ export default {
           .bind(userId).all();
         response = json({ drives: results });
       }
+    } else if (request.method === "POST" && url.pathname === "/api/drives/disconnect") {
+      const userId = await sessionUser(request, env);
+      if (!userId) response = json({ error: "Unauthorized" }, 401);
+      else {
+        try {
+          const input = await request.json() as { driveId?: string };
+          const driveId = String(input.driveId || "");
+          const drive = await env.DB.prepare("SELECT id,encrypted_refresh_token FROM connected_drives WHERE id=? AND user_id=? AND connection_status='connected'")
+            .bind(driveId,userId).first<{id:string;encrypted_refresh_token:string}>();
+          if (!drive) response = json({ error: "Connected Google account not found." }, 404);
+          else {
+            try {
+              const refreshToken = await decryptToken(drive.encrypted_refresh_token, env.TOKEN_ENCRYPTION_KEY);
+              await fetch("https://oauth2.googleapis.com/revoke", { method:"POST", headers:{"content-type":"application/x-www-form-urlencoded"}, body:new URLSearchParams({token:refreshToken}) });
+            } catch { /* Local disconnection must still complete if Google's revoke endpoint is unavailable. */ }
+            await env.DB.batch([
+              env.DB.prepare("UPDATE resumable_uploads SET status='cancelled' WHERE drive_id=? AND user_id=? AND status='uploading'").bind(driveId,userId),
+              env.DB.prepare("UPDATE upload_history SET upload_status='cancelled',error_message='Google Drive account disconnected' WHERE drive_id=? AND user_id=? AND upload_status='uploading'").bind(driveId,userId),
+              env.DB.prepare("UPDATE connected_drives SET connection_status='disconnected',encrypted_access_token=NULL,encrypted_refresh_token='',token_expiry=NULL WHERE id=? AND user_id=?").bind(driveId,userId)
+            ]);
+            response = json({ ok:true, message:"Google account disconnected. Files remain in the original Google Drive." });
+          }
+        } catch (error) { response = json({ error:error instanceof Error?error.message:"Unable to disconnect Google account." },500); }
+      }
     } else if (request.method === "GET" && url.pathname === "/api/files") {
       const userId = await sessionUser(request, env);
       if (!userId) response = json({ error: "Unauthorized" }, 401);
