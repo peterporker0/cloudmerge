@@ -15,6 +15,7 @@ const GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo";
 const PHOTOS_PICKER = "https://photospicker.googleapis.com/v1";
 const PHOTOS_LIBRARY = "https://photoslibrary.googleapis.com/v1";
 const PHOTOS_SCOPES = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly https://www.googleapis.com/auth/photoslibrary.appendonly";
+const STORAGE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -105,7 +106,7 @@ async function beginOAuth(request: Request, env: Env, intent: "login" | "link") 
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: env.GOOGLE_REDIRECT_URI,
     response_type: "code",
-    scope: `openid email profile ${PHOTOS_SCOPES}`,
+    scope: `openid email profile ${PHOTOS_SCOPES} ${STORAGE_SCOPE}`,
     access_type: "offline",
     prompt: "select_account consent",
     include_granted_scopes: "true",
@@ -132,6 +133,38 @@ export default {
       else {
         const {results}=await env.DB.prepare("SELECT id,google_email,display_name,picture_url,connection_status,last_synced_at FROM connected_drives WHERE user_id=? AND connection_status='connected' ORDER BY created_at").bind(userId).all();
         response=json({accounts:results});
+      }
+    } else if (request.method === "GET" && url.pathname === "/api/photos/storage") {
+      const userId = await sessionUser(request, env);
+      if (!userId) response = json({ error: "Unauthorized" }, 401);
+      else {
+        try {
+          const accountId = url.searchParams.get("accountId") || "";
+          const account = await env.DB.prepare("SELECT id,encrypted_access_token,encrypted_refresh_token,token_expiry FROM connected_drives WHERE id=? AND user_id=? AND connection_status='connected'")
+            .bind(accountId, userId).first<{id:string;encrypted_access_token:string|null;encrypted_refresh_token:string;token_expiry:string|null}>();
+          if (!account) response = json({ error: "Connected Google account not found." }, 404);
+          else {
+            const token = await accessTokenForDrive(env, account);
+            const quotaResponse = await fetch("https://www.googleapis.com/drive/v3/about?fields=storageQuota(limit,usage,usageInDrive,usageInDriveTrash)", {
+              headers: { authorization: "Bearer " + token }
+            });
+            const quota = await quotaResponse.json() as { storageQuota?: { limit?: string; usage?: string; usageInDrive?: string; usageInDriveTrash?: string }; error?: { message?: string } };
+            if (!quotaResponse.ok || !quota.storageQuota) {
+              response = json({ error: quota.error?.message || "Google storage information is not available. Reconnect the account and grant storage access." }, quotaResponse.status === 403 ? 403 : 502);
+            } else {
+              response = json({
+                accountId,
+                totalBytes: quota.storageQuota.limit ? Number(quota.storageQuota.limit) : null,
+                usedBytes: Number(quota.storageQuota.usage || 0),
+                driveBytes: Number(quota.storageQuota.usageInDrive || 0),
+                trashBytes: Number(quota.storageQuota.usageInDriveTrash || 0),
+                scope: "google-account-shared"
+              });
+            }
+          }
+        } catch (error) {
+          response = json({ error: error instanceof Error ? error.message : "Could not read Google Account storage." }, 500);
+        }
       }
     } else if (request.method === "POST" && url.pathname === "/api/photos/accounts/disconnect") {
       const userId=await sessionUser(request,env);
