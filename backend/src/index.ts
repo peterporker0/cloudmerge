@@ -208,6 +208,42 @@ export default {
           .bind(userId).all();
         response = json({ drives: results });
       }
+    } else if (url.pathname.startsWith("/api/photos/picker/")) {
+      const userId = await sessionUser(request, env);
+      if (!userId) response = json({ error: "Unauthorized" }, 401);
+      else {
+        try {
+          const accountId = request.method === "POST" ? String(((await request.json()) as { accountId?: string }).accountId || "") : String(url.searchParams.get("accountId") || "");
+          const account = await env.DB.prepare("SELECT id,encrypted_access_token,encrypted_refresh_token,token_expiry FROM connected_drives WHERE id=? AND user_id=? AND connection_status='connected'")
+            .bind(accountId,userId).first<{id:string;encrypted_access_token:string|null;encrypted_refresh_token:string;token_expiry:string|null}>();
+          if (!account) response = json({ error: "Connected Google Photos account not found." }, 404);
+          else {
+            const token = await accessTokenForDrive(env, account);
+            const suffix = url.pathname.replace("/api/photos/picker", "");
+            let upstream: Response;
+            if (request.method === "POST" && suffix === "/sessions") {
+              upstream = await fetch(PHOTOS_PICKER + "/sessions", { method:"POST", headers:{authorization:"Bearer "+token,"content-type":"application/json"}, body:JSON.stringify({}) });
+            } else if (request.method === "GET" && suffix.startsWith("/sessions/")) {
+              const sessionId = decodeURIComponent(suffix.slice("/sessions/".length));
+              upstream = await fetch(PHOTOS_PICKER + "/sessions/" + encodeURIComponent(sessionId), { headers:{authorization:"Bearer "+token} });
+            } else if (request.method === "GET" && suffix === "/media-items") {
+              const params = new URLSearchParams({sessionId:String(url.searchParams.get("sessionId")||""),pageSize:"100"});
+              const pageToken=url.searchParams.get("pageToken"); if(pageToken) params.set("pageToken",pageToken);
+              upstream = await fetch(PHOTOS_PICKER + "/mediaItems?" + params.toString(), { headers:{authorization:"Bearer "+token} });
+            } else if (request.method === "DELETE" && suffix.startsWith("/sessions/")) {
+              const sessionId = decodeURIComponent(suffix.slice("/sessions/".length));
+              upstream = await fetch(PHOTOS_PICKER + "/sessions/" + encodeURIComponent(sessionId), { method:"DELETE", headers:{authorization:"Bearer "+token} });
+            } else {
+              response = json({ error:"Unsupported Google Photos Picker operation." },405);
+              upstream = null as unknown as Response;
+            }
+            if (upstream) {
+              const body = upstream.status === 204 ? null : await upstream.text();
+              response = new Response(body, {status:upstream.status,headers:{"content-type":upstream.headers.get("content-type")||"application/json","cache-control":"no-store"}});
+            }
+          }
+        } catch (error) { response = json({ error:error instanceof Error?error.message:"Google Photos Picker request failed." },500); }
+      }
     } else if (request.method === "POST" && url.pathname === "/api/drives/disconnect") {
       const userId = await sessionUser(request, env);
       if (!userId) response = json({ error: "Unauthorized" }, 401);
