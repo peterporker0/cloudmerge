@@ -309,7 +309,7 @@ export default {
               const drive = { id: row.drive_id, encrypted_access_token: row.encrypted_access_token, encrypted_refresh_token: row.encrypted_refresh_token, token_expiry: row.token_expiry };
               const token = await accessTokenForDrive(env, drive);
               const sessionUri = await decryptToken(row.encrypted_session_uri, env.TOKEN_ENCRYPTION_KEY);
-              const google = await fetch(sessionUri, { method: "PUT", headers: { authorization: "Bearer " + token, "content-length": String(body.byteLength), "content-range": contentRange }, body });
+              const google = await fetch(sessionUri, { method: "PUT", headers: { authorization: "Bearer " + token, "content-range": contentRange }, body });
               if (google.status === 308) {
                 const range = google.headers.get("Range") || "";
                 const last = range.match(/bytes=0-(\d+)/);
