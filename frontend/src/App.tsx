@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   Activity, ArrowUpFromLine, Bell, ChevronDown, CircleHelp, Cloud, File,
   FileImage, FileText, Film, Folder, HardDrive, Home, LayoutGrid, MoreHorizontal,
-  Plus, Search, Settings, ShieldCheck, Star, Trash2, UploadCloud, X,
+  Plus, Search, Settings, ShieldCheck, Star, Trash2, UploadCloud, X, Sun, Moon,
 } from 'lucide-react';
 
 const primary = [
@@ -17,6 +17,12 @@ const secondary = [
 ];
 
 function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('cloudmerge-theme') as 'light' | 'dark') || 'light');
+  const toggleTheme = () => setTheme(current => {
+    const next = current === 'light' ? 'dark' : 'light';
+    localStorage.setItem('cloudmerge-theme', next);
+    return next;
+  });
   const [active, setActive] = useState('Dashboard');
   const [showConnect, setShowConnect] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
@@ -25,7 +31,7 @@ function App() {
     weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
   }).format(new Date()).toUpperCase();
 
-  return <div className="app-shell">
+  return <div className={`app-shell ${theme}-theme`}>
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><Cloud size={21} /></div><span>cloud<span className="brand-light">merge</span></span></div>
       <button className="workspace-switch"><div className="workspace-avatar">C</div><span><b>My workspace</b><small>Personal account</small></span><ChevronDown size={15} /></button>
@@ -43,7 +49,7 @@ function App() {
     <main className="main-area">
       <header className="topbar">
         <div className="breadcrumb">Workspace <span>/</span> <b>{active}</b></div>
-        <div className="top-actions"><div className="search-wrap"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search files and folders" /></div><button className="icon-button" aria-label="Notifications"><Bell size={18} /></button><div className="top-avatar">U</div></div>
+        <div className="top-actions"><div className="search-wrap"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search files and folders" /></div><button className="icon-button theme-toggle" onClick={toggleTheme} aria-label="Toggle dark and light mode" title="Toggle dark and light mode">{theme === "light" ? <Moon size={18} /> : <Sun size={18} />}</button><button className="icon-button" aria-label="Notifications"><Bell size={18} /></button><div className="top-avatar">U</div></div>
       </header>
       <div className="content">
         <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>Good morning <span className="wave">✦</span></h1><p className="subheading">Your files, all in one place.</p></div><div className="heading-actions"><button className="button-secondary" onClick={() => setShowConnect(true)}><Plus size={16} /> Add Google Drive</button><button className="button-primary" onClick={() => setShowUpload(true)}><ArrowUpFromLine size={16} /> Upload files</button></div></div>
