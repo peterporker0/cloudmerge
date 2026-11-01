@@ -274,7 +274,14 @@ export default {
       if (!userId) response = json({ error: "Unauthorized" }, 401);
       else {
         try {
-          if (request.method === "POST" && url.pathname === "/api/photos/uploads/start") {
+          if (request.method === "GET" && url.pathname === "/api/photos/uploads/history") {
+            const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
+            const accountId = String(url.searchParams.get("accountId") || "");
+            const rows = accountId
+              ? await env.DB.prepare("SELECT h.id,h.drive_id AS accountId,a.google_email AS accountEmail,h.file_name AS fileName,h.file_size_bytes AS fileSizeBytes,h.upload_status AS status,h.error_message AS error,h.created_at AS createdAt,h.completed_at AS completedAt FROM upload_history h LEFT JOIN connected_drives a ON a.id=h.drive_id WHERE h.user_id=? AND h.drive_id=? ORDER BY h.created_at DESC LIMIT ?").bind(userId,accountId,limit).all()
+              : await env.DB.prepare("SELECT h.id,h.drive_id AS accountId,a.google_email AS accountEmail,h.file_name AS fileName,h.file_size_bytes AS fileSizeBytes,h.upload_status AS status,h.error_message AS error,h.created_at AS createdAt,h.completed_at AS completedAt FROM upload_history h LEFT JOIN connected_drives a ON a.id=h.drive_id WHERE h.user_id=? ORDER BY h.created_at DESC LIMIT ?").bind(userId,limit).all();
+            response = json({ uploads: rows.results || [] });
+          } else if (request.method === "POST" && url.pathname === "/api/photos/uploads/start") {
             const input = await request.json() as { accountId?: string; name?: string; mimeType?: string; size?: number };
             const name = String(input.name || "").slice(0, 255);
             const mimeType = String(input.mimeType || "");
