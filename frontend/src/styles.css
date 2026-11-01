@@ -377,3 +377,13 @@ html{scroll-behavior:smooth}
 .upload-success{padding:10px 12px;border-radius:9px;background:#eaf7ef;color:#287449;font-size:11px;overflow-wrap:anywhere}
 .dark-theme .upload-picker{border-color:#52698f;background:rgba(105,132,184,.1)}
 .dark-theme .upload-success{background:#18392e;color:#9be0b6}
+
+
+/* Large resumable upload progress */
+.large-upload-progress{margin:12px 0 16px;padding:13px;border:1px solid var(--cm-line);border-radius:12px;background:rgba(110,137,188,.07)}
+.large-upload-progress-label{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--cm-ink);font-size:11px;margin-bottom:9px}
+.large-upload-progress-label span{font-variant-numeric:tabular-nums;color:var(--cm-muted)}
+.large-upload-progress-track{height:8px;overflow:hidden;border-radius:20px;background:var(--cm-line)}
+.large-upload-progress-track span{display:block;height:100%;border-radius:20px;background:#6686c2;transition:width .2s ease}
+.large-upload-progress-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:11px}
+.large-upload-progress-actions button{font-size:10px}
