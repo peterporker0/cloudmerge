@@ -301,7 +301,7 @@ export default {
             .bind(uploadId,userId,Math.floor(Date.now()/1000)).first<{id:string;drive_id:string;encrypted_session_uri:string;file_name:string;mime_type:string;file_size_bytes:number;uploaded_bytes:number;google_email:string;encrypted_access_token:string|null;encrypted_refresh_token:string;token_expiry:string|null}>();
           if (!row) response = json({ error: "Upload session not found or expired." }, 404);
           else {
-            const match = contentRange.match(/^bytes (\\d+)-(\\d+)\\/(\\d+)$/);
+            const match = contentRange.match(/^bytes (\d+)-(\d+)\\/(\d+)$/);
             const body = await request.arrayBuffer();
             if (!match || Number(match[3]) !== Number(row.file_size_bytes) || Number(match[2]) - Number(match[1]) + 1 !== body.byteLength || body.byteLength > 8*1024*1024 || Number(match[1]) !== Number(row.uploaded_bytes)) {
               response = json({ error: "Invalid chunk range or chunk size. Refresh the upload status and retry." }, 400);
@@ -312,7 +312,7 @@ export default {
               const google = await fetch(sessionUri, { method: "PUT", headers: { authorization: "Bearer " + token, "content-length": String(body.byteLength), "content-range": contentRange }, body });
               if (google.status === 308) {
                 const range = google.headers.get("Range") || "";
-                const last = range.match(/bytes=0-(\\d+)/);
+                const last = range.match(/bytes=0-(\d+)/);
                 const nextOffset = last ? Number(last[1])+1 : 0;
                 await env.DB.prepare("UPDATE resumable_uploads SET uploaded_bytes=? WHERE id=? AND user_id=?").bind(nextOffset,uploadId,userId).run();
                 response = json({ complete: false, nextOffset, uploadedTo: row.google_email });
