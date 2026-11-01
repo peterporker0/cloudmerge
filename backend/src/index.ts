@@ -301,7 +301,7 @@ export default {
             .bind(uploadId,userId,Math.floor(Date.now()/1000)).first<{id:string;drive_id:string;encrypted_session_uri:string;file_name:string;mime_type:string;file_size_bytes:number;uploaded_bytes:number;google_email:string;encrypted_access_token:string|null;encrypted_refresh_token:string;token_expiry:string|null}>();
           if (!row) response = json({ error: "Upload session not found or expired." }, 404);
           else {
-            const match = contentRange.match(/^bytes (\d+)-(\d+)\\/(\d+)$/);
+            const match = contentRange.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
             const body = await request.arrayBuffer();
             if (!match || Number(match[3]) !== Number(row.file_size_bytes) || Number(match[2]) - Number(match[1]) + 1 !== body.byteLength || body.byteLength > 8*1024*1024 || Number(match[1]) > Number(row.uploaded_bytes)) {
               response = json({ error: "Invalid chunk range or chunk size. Refresh the upload status and retry." }, 400);
