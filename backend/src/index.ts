@@ -247,6 +247,63 @@ export default {
         }));
         response = json({ files: results.flatMap(result => result.files), drives: results.map(({ driveId, driveEmail, nextPageToken, error }) => ({ driveId, driveEmail, nextPageToken, ...(error ? { error } : {}) })) });
       }
+    } else if (request.method === "POST" && url.pathname === "/api/uploads") {
+      const userId = await sessionUser(request, env);
+      if (!userId) response = json({ error: "Unauthorized" }, 401);
+      else {
+        try {
+          const form = await request.formData();
+          const file = form.get("file");
+          const requestedDriveId = String(form.get("driveId") || "");
+          const parentId = String(form.get("parentId") || "");
+          if (!(file instanceof File)) response = json({ error: "Choose a file to upload" }, 400);
+          else if (file.size <= 0) response = json({ error: "The selected file is empty" }, 400);
+          else if (file.size > 90 * 1024 * 1024) response = json({ error: "This first upload version supports files up to 90 MB. Larger video uploads need resumable chunk uploads, which we'll add next." }, 413);
+          else {
+            const { results: availableDrives } = await env.DB.prepare("SELECT id,google_email,encrypted_access_token,encrypted_refresh_token,token_expiry,total_storage_bytes,used_storage_bytes FROM connected_drives WHERE user_id = ? AND connection_status = 'connected'")
+              .bind(userId).all<{ id: string; google_email: string; encrypted_access_token: string | null; encrypted_refresh_token: string; token_expiry: string | null; total_storage_bytes: number | null; used_storage_bytes: number | null }>();
+            const candidates = availableDrives
+              .filter(d => !requestedDriveId || d.id === requestedDriveId)
+              .map(d => ({ ...d, free: d.total_storage_bytes == null ? Number.POSITIVE_INFINITY : Math.max(0, Number(d.total_storage_bytes) - Number(d.used_storage_bytes || 0)) }))
+              .filter(d => d.free >= file.size)
+              .sort((a, b) => b.free - a.free);
+            if (!candidates.length) response = json({ error: requestedDriveId ? "That Google Drive does not have enough available storage." : "None of your connected Google Drives has enough available storage for this file." }, 409);
+            else {
+              const target = candidates[0];
+              const token = await accessTokenForDrive(env, target);
+              const metadata: Record<string, unknown> = { name: file.name };
+              if (parentId) metadata.parents = [parentId];
+              const uploadForm = new FormData();
+              uploadForm.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json; charset=UTF-8" }));
+              uploadForm.append("file", file, file.name);
+              const googleResponse = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size,modifiedTime,webViewLink,parents", {
+                method: "POST",
+                headers: { authorization: "Bearer " + token },
+                body: uploadForm
+              });
+              const uploaded = await googleResponse.json() as { id?: string; name?: string; mimeType?: string; size?: string; modifiedTime?: string; webViewLink?: string; parents?: string[]; error?: { message?: string } };
+              if (!googleResponse.ok || !uploaded.id) response = json({ error: uploaded.error?.message || "Google Drive upload failed" }, googleResponse.status === 413 ? 413 : 502);
+              else {
+                const aboutResponse = await fetch(DRIVE_ABOUT, { headers: { authorization: "Bearer " + token } });
+                const about = await aboutResponse.json() as { storageQuota?: { limit?: string; usage?: string } };
+                if (aboutResponse.ok) {
+                  await env.DB.prepare("UPDATE connected_drives SET total_storage_bytes = ?, used_storage_bytes = ?, last_synced_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
+                    .bind(about.storageQuota?.limit ? Number(about.storageQuota.limit) : null, about.storageQuota?.usage ? Number(about.storageQuota.usage) : 0, target.id).run();
+                } else {
+                  await env.DB.prepare("UPDATE connected_drives SET used_storage_bytes = COALESCE(used_storage_bytes,0) + ?, last_synced_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
+                    .bind(file.size, target.id).run();
+                }
+                const historyId = crypto.randomUUID();
+                await env.DB.prepare("INSERT INTO upload_history (id,user_id,drive_id,google_file_id,file_name,file_size_bytes,upload_status,completed_at) VALUES (?,?,?,?,?,?,'completed',strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+                  .bind(historyId,userId,target.id,uploaded.id,uploaded.name || file.name,Number(uploaded.size || file.size)).run();
+                response = json({ ok: true, file: { id: uploaded.id, name: uploaded.name || file.name, mimeType: uploaded.mimeType || file.type || "application/octet-stream", size: Number(uploaded.size || file.size), modifiedTime: uploaded.modifiedTime || "", webViewLink: uploaded.webViewLink || "", parents: uploaded.parents || [], driveId: target.id, driveEmail: target.google_email }, uploadedTo: target.google_email });
+              }
+            }
+          }
+        } catch (error) {
+          response = json({ error: error instanceof Error ? error.message : "Upload failed" }, 500);
+        }
+      }
     } else if (request.method === "POST" && url.pathname === "/api/auth/logout") {
       const token = cookie(request, "cm_session");
       if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
