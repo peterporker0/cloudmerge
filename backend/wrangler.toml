@@ -5,7 +5,10 @@ compatibility_date = "2026-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "cloudmerge-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "54058525-c00a-40c9-b0c0-e5263a4644dd"
 
 [vars]
-APP_ENV = "development"
+APP_ENV = "production"
+FRONTEND_URL = "https://cloudmerge.vercel.app"
+# Set GOOGLE_REDIRECT_URI after the first Worker deployment, using:
+# https://<your-worker-subdomain>.workers.dev/api/auth/google/callback
