@@ -19,6 +19,8 @@ const secondary = [
 const API_BASE = 'https://cloudmerge-api.mr-sampath321.workers.dev';
 type Drive = { id: string; google_email: string; display_name: string | null; picture_url: string | null; total_storage_bytes: number | null; used_storage_bytes: number | null; connection_status: string; last_synced_at: string | null };
 type DriveResponse = { drives: Drive[] };
+type DriveFile = { id: string; name: string; mimeType: string; size: number; modifiedTime: string; createdTime: string; webViewLink: string; thumbnailLink: string; parents: string[]; starred: boolean; driveId: string; driveEmail: string };
+type FilesResponse = { files: DriveFile[]; drives: Array<{ driveId: string; driveEmail: string; nextPageToken: string | null; error?: string }> };
 function formatBytes(value: number) { if (!Number.isFinite(value) || value < 0) return '0 B'; const units = ['B','KB','MB','GB','TB']; let n=value, i=0; while(n>=1024 && i<units.length-1){n/=1024;i++;} return n.toFixed(i>=3?2:1)+' '+units[i]; }
 
 function App() {
@@ -38,6 +40,32 @@ function App() {
   const [loadingDrives, setLoadingDrives] = useState(true);
   const [apiError, setApiError] = useState('');
   const [connecting, setConnecting] = useState(false);
+  const [files, setFiles] = useState<DriveFile[]>([]);
+  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [filesError, setFilesError] = useState('');
+  const [folderStack, setFolderStack] = useState<Array<{ id: string; name: string }>>([]);
+  const currentFolderId = folderStack.length ? folderStack[folderStack.length - 1].id : '';
+  const loadFiles = async () => {
+    setLoadingFiles(true); setFilesError('');
+    try {
+      const params = new URLSearchParams();
+      if (query.trim()) params.set('q', query.trim());
+      if (currentFolderId) params.set('folderId', currentFolderId);
+      const response = await fetch(API_BASE + '/api/files?' + params.toString(), { credentials: 'include' });
+      if (response.status === 401) throw new Error('Your session expired. Reconnect your Google account and try again.');
+      if (!response.ok) throw new Error('Could not load files from Google Drive.');
+      const data = await response.json() as FilesResponse;
+      setFiles(Array.isArray(data.files) ? data.files : []);
+      const failed = (data.drives || []).filter(d => d.error);
+      if (failed.length) setFilesError(failed.map(d => d.driveEmail + ': ' + d.error).join(' · '));
+    } catch (error) {
+      setFilesError(error instanceof Error ? error.message : 'Unable to load files.');
+      setFiles([]);
+    } finally { setLoadingFiles(false); }
+  };
+  useEffect(() => {
+    if (active === 'All files') void loadFiles();
+  }, [active, query, currentFolderId]);
   const totalStorage = useMemo(() => drives.reduce((sum, d) => sum + (Number(d.total_storage_bytes) || 0), 0), [drives]);
   const usedStorage = useMemo(() => drives.reduce((sum, d) => sum + (Number(d.used_storage_bytes) || 0), 0), [drives]);
   const availableStorage = Math.max(0, totalStorage - usedStorage);
@@ -91,6 +119,19 @@ function App() {
       </header>
       <div className="content">
         <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>Good morning <span className="wave">✦</span></h1><p className="subheading">Your files, all in one place.</p></div><div className="heading-actions"><button className="button-secondary" onClick={startGoogleConnect}><Plus size={16} /> Add Google Drive</button><button className="button-primary" onClick={() => setShowUpload(true)}><ArrowUpFromLine size={16} /> Upload files</button></div></div>
+        {active === 'All files' && <section className="file-browser">
+          <div className="file-browser-heading"><div><h2>All files</h2><p>Files and folders from all connected Google Drives.</p></div><button className="button-secondary" onClick={() => void loadFiles()} disabled={loadingFiles}>{loadingFiles ? 'Refreshing…' : '↻ Refresh'}</button></div>
+          <div className="file-breadcrumb"><button onClick={() => setFolderStack([])}>All files</button>{folderStack.map((folder, index) => <span key={folder.id}> / <button onClick={() => setFolderStack(folderStack.slice(0, index + 1))}>{folder.name}</button></span>)}</div>
+          {filesError && <p className="api-error" role="alert">{filesError}</p>}
+          {loadingFiles ? <div className="file-empty-state">Loading files from your connected drives…</div> : files.length === 0 ? <div className="file-empty-state"><Folder size={27}/><b>No files found</b><span>There are no files in this location, or your search returned no matches.</span></div> :
+          <div className="file-table-wrap"><table className="file-table"><thead><tr><th>Name</th><th>Google account</th><th>Modified</th><th>Size</th><th></th></tr></thead><tbody>{files.map(file => {
+            const isFolder = file.mimeType === 'application/vnd.google-apps.folder';
+            const Icon = isFolder ? Folder : file.mimeType.startsWith('video/') ? Film : file.mimeType.startsWith('image/') ? FileImage : file.mimeType.includes('pdf') || file.mimeType.includes('document') || file.mimeType.includes('spreadsheet') ? FileText : File;
+            return <tr key={file.driveId + ':' + file.id}><td><div className="file-name-cell"><Icon size={18}/>{isFolder ? <button className="file-name-button" onClick={() => setFolderStack([...folderStack, { id: file.id, name: file.name }])}>{file.name}</button> : <a className="file-name-link" href={file.webViewLink || '#'} target="_blank" rel="noreferrer">{file.name}</a>}</div></td><td><span className="file-owner">{file.driveEmail}</span></td><td>{file.modifiedTime ? new Date(file.modifiedTime).toLocaleDateString() : '—'}</td><td>{isFolder ? '—' : formatBytes(file.size)}</td><td>{file.starred ? <Star size={15} fill="currentColor"/> : null}</td></tr>;
+          })}</tbody></table></div>}
+          <div className="file-browser-footnote">Showing up to 100 files per connected Drive. Files remain stored in their original Google accounts.</div>
+        </section>}
+        {active !== 'All files' && <>
         <section className="storage-panel">
           <div className="storage-main"><div className="section-kicker"><span className="status-dot" /> STORAGE OVERVIEW</div><div className="storage-number">{loadingDrives ? '…' : formatBytes(totalStorage)} <span>total</span></div><p className="muted">{drives.length ? formatBytes(usedStorage) + ' used · ' + formatBytes(availableStorage) + ' available across your connected accounts.' : 'Connect a Google Drive to see your combined storage.'}</p><div className="storage-bar"><span style={{ width: usagePercent + '%' }} /></div><div className="storage-legend"><span><i className="legend-used" /> Used <b>{loadingDrives ? '…' : formatBytes(usedStorage)}</b></span><span><i className="legend-free" /> Available <b>{loadingDrives ? '…' : formatBytes(availableStorage)}</b></span><span className="legend-right">Live account data</span></div></div>
           <div className="storage-divider" /><div className="storage-stats">
@@ -110,6 +151,7 @@ function App() {
           <div className="quick-card"><div className="quick-icon starred"><Star size={19} /></div><div><b>Starred</b><small>0 files</small></div><span>→</span></div>
         </section>
         <footer>CloudMerge <span>·</span> One dashboard. Multiple drives. <span className="footer-right">Storage data appears after connecting an account.</span></footer>
+        </>}
       </div>
     </main>
     {showConnect && <div className="modal-backdrop" onClick={() => setShowConnect(false)}><div className="modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowConnect(false)} aria-label="Close"><X size={18} /></button><div className="modal-symbol"><Cloud size={25} /></div><h2>Connect a Google Drive</h2><p>Authorize a Google account to view its storage and manage files from CloudMerge.</p><div className="permission-note"><ShieldCheck size={17} /><span><b>Secure Google authorization</b><small>You'll be redirected to Google's official sign-in and consent screen. No password is shared with CloudMerge.</small></span></div><button className="button-primary full" onClick={startGoogleConnect} disabled={connecting}>{connecting ? 'Redirecting to Google…' : 'Continue with Google ↗'}</button><small className="modal-footnote">You'll authorize your Google account securely through Google.</small></div></div>}
