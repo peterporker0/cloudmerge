@@ -1,17 +1,30 @@
-# CloudMerge
+# CloudMerge Photos
 
-One dashboard. Multiple drives. Unified storage management.
+A personal media workspace for connecting multiple Google Photos accounts, uploading photos and videos in bulk, and selecting existing media securely.
 
-CloudMerge is a management layer for multiple Google Drive accounts. Files remain in their original Google accounts; this project does not merge Google's storage infrastructure or create a single pooled Google quota.
+## Product scope
+- Google Photos accounts only. Google Drive integration and document storage are intentionally removed.
+- Upload photos and videos directly to Google Photos using the Google Photos Library API.
+- Select existing photos and videos using the Google Photos Picker API.
+- Bulk uploads use resumable upload sessions and a browser-persisted queue.
+- Media remains in the user's Google Photos account.
 
-## Phase 1 scaffold
-- Responsive React + Vite + TypeScript dashboard
-- Cloudflare Worker API skeleton with a health endpoint
-- Cloudflare D1 schema for accounts, file metadata, preferences, and upload history
-- Architecture, OAuth, setup, and deployment documentation
+## Important Google storage note
+Each Google account's free storage is shared across Google Photos, Gmail, and Google Drive. CloudMerge does not create additional storage or combine Google's quotas. The Photos APIs do not provide a reliable account-wide quota display for this app.
 
-## Current status
-The UI is a starter scaffold. Google OAuth, Drive API integration, live quota synchronization, actual uploads, and public deployment are **not implemented yet**.
+## Google Cloud setup
+Enable:
+- Google Photos Picker API
+- Google Photos Library API
+
+OAuth scopes:
+- `openid`
+- `email`
+- `profile`
+- `https://www.googleapis.com/auth/photospicker.mediaitems.readonly`
+- `https://www.googleapis.com/auth/photoslibrary.appendonly`
+
+The Picker API only returns media explicitly selected by the user. It does not allow unrestricted browsing of the entire Photos library.
 
 ## Development
 ```bash
@@ -20,7 +33,5 @@ npm run dev
 npm run build
 ```
 
-See `docs/` for setup, architecture, OAuth, and deployment notes.
-
 ## Security
-Never commit Google OAuth client secrets, encryption keys, session secrets, or refresh tokens. Configure secrets only in the Cloudflare Worker environment.
+Never commit OAuth client secrets, encryption keys, session secrets, or refresh tokens. Store secrets only in Cloudflare Worker environment variables.
