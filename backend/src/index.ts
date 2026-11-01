@@ -49,6 +49,35 @@ async function encryptToken(value: string, keyText: string): Promise<string> {
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(value));
   return b64url(new Uint8Array([...iv, ...new Uint8Array(ciphertext)]));
 }
+async function decryptToken(value: string, keyText: string): Promise<string> {
+  const raw = Uint8Array.from(atob(keyText), ch => ch.charCodeAt(0));
+  if (raw.length !== 32) throw new Error("TOKEN_ENCRYPTION_KEY must be base64-encoded 32 bytes");
+  const packed = Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4)), ch => ch.charCodeAt(0));
+  const iv = packed.slice(0, 12);
+  const ciphertext = packed.slice(12);
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+  return new TextDecoder().decode(plaintext);
+}
+async function accessTokenForDrive(env: Env, drive: { id: string; encrypted_access_token: string | null; encrypted_refresh_token: string; token_expiry: string | null }): Promise<string> {
+  const expiry = drive.token_expiry ? Date.parse(drive.token_expiry) : 0;
+  if (drive.encrypted_access_token && expiry > Date.now() + 60_000) {
+    return decryptToken(drive.encrypted_access_token, env.TOKEN_ENCRYPTION_KEY);
+  }
+  const refreshToken = await decryptToken(drive.encrypted_refresh_token, env.TOKEN_ENCRYPTION_KEY);
+  const response = await fetch(GOOGLE_TOKEN, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" })
+  });
+  const tokens = await response.json() as { access_token?: string; expires_in?: number; error?: string };
+  if (!response.ok || !tokens.access_token) throw new Error(tokens.error || "Google token refresh failed");
+  const encrypted = await encryptToken(tokens.access_token, env.TOKEN_ENCRYPTION_KEY);
+  const tokenExpiry = new Date(Date.now() + (tokens.expires_in || 3600) * 1000).toISOString();
+  await env.DB.prepare("UPDATE connected_drives SET encrypted_access_token = ?, token_expiry = ?, connection_status = 'connected' WHERE id = ?")
+    .bind(encrypted, tokenExpiry, drive.id).run();
+  return tokens.access_token;
+}
 async function cors(request: Request, env: Env, response: Response) {
   const origin = request.headers.get("Origin");
   const allowed = env.FRONTEND_URL.replace(/\/$/, "");
@@ -179,6 +208,44 @@ export default {
         const { results } = await env.DB.prepare("SELECT id,google_email,display_name,picture_url,total_storage_bytes,used_storage_bytes,connection_status,last_synced_at FROM connected_drives WHERE user_id = ? ORDER BY created_at")
           .bind(userId).all();
         response = json({ drives: results });
+      }
+    } else if (request.method === "GET" && url.pathname === "/api/files") {
+      const userId = await sessionUser(request, env);
+      if (!userId) response = json({ error: "Unauthorized" }, 401);
+      else {
+        const folderId = url.searchParams.get("folderId");
+        const searchText = (url.searchParams.get("q") || "").trim().slice(0, 200);
+        const requestedDrive = url.searchParams.get("driveId");
+        const drives = await env.DB.prepare("SELECT id,google_email,encrypted_access_token,encrypted_refresh_token,token_expiry FROM connected_drives WHERE user_id = ? AND connection_status != 'disconnected' ORDER BY created_at")
+          .bind(userId).all<{ id: string; google_email: string; encrypted_access_token: string | null; encrypted_refresh_token: string; token_expiry: string | null }>();
+        const results = await Promise.all(drives.results.filter(d => !requestedDrive || d.id === requestedDrive).map(async drive => {
+          try {
+            const token = await accessTokenForDrive(env, drive);
+            const clauses = ["trashed = false"];
+            if (folderId) clauses.push("'" + folderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "' in parents");
+            if (searchText) clauses.push("name contains '" + searchText.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'");
+            const params = new URLSearchParams({
+              pageSize: "100",
+              orderBy: "folder,name",
+              fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime,createdTime,webViewLink,thumbnailLink,parents,starred)",
+              q: clauses.join(" and ")
+            });
+            const googleResponse = await fetch("https://www.googleapis.com/drive/v3/files?" + params.toString(), { headers: { authorization: "Bearer " + token } });
+            const payload = await googleResponse.json() as { files?: Array<Record<string, unknown>>; nextPageToken?: string; error?: { message?: string } };
+            if (!googleResponse.ok) throw new Error(payload.error?.message || "Google Drive files request failed");
+            const files = (payload.files || []).map(file => ({
+              id: String(file.id || ""), name: String(file.name || "Untitled"), mimeType: String(file.mimeType || "application/octet-stream"),
+              size: Number(file.size || 0), modifiedTime: String(file.modifiedTime || ""), createdTime: String(file.createdTime || ""),
+              webViewLink: String(file.webViewLink || ""), thumbnailLink: String(file.thumbnailLink || ""),
+              parents: Array.isArray(file.parents) ? file.parents : [], starred: Boolean(file.starred),
+              driveId: drive.id, driveEmail: drive.google_email
+            }));
+            return { files, nextPageToken: payload.nextPageToken || null, driveId: drive.id, driveEmail: drive.google_email };
+          } catch (error) {
+            return { files: [], nextPageToken: null, driveId: drive.id, driveEmail: drive.google_email, error: error instanceof Error ? error.message : "Unable to read this Drive" };
+          }
+        }));
+        response = json({ files: results.flatMap(result => result.files), drives: results.map(({ driveId, driveEmail, nextPageToken, error }) => ({ driveId, driveEmail, nextPageToken, ...(error ? { error } : {}) })) });
       }
     } else if (request.method === "POST" && url.pathname === "/api/auth/logout") {
       const token = cookie(request, "cm_session");
