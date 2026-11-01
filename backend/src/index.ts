@@ -303,7 +303,7 @@ export default {
           else {
             const match = contentRange.match(/^bytes (\d+)-(\d+)\\/(\d+)$/);
             const body = await request.arrayBuffer();
-            if (!match || Number(match[3]) !== Number(row.file_size_bytes) || Number(match[2]) - Number(match[1]) + 1 !== body.byteLength || body.byteLength > 8*1024*1024 || Number(match[1]) !== Number(row.uploaded_bytes)) {
+            if (!match || Number(match[3]) !== Number(row.file_size_bytes) || Number(match[2]) - Number(match[1]) + 1 !== body.byteLength || body.byteLength > 8*1024*1024 || Number(match[1]) > Number(row.uploaded_bytes)) {
               response = json({ error: "Invalid chunk range or chunk size. Refresh the upload status and retry." }, 400);
             } else {
               const drive = { id: row.drive_id, encrypted_access_token: row.encrypted_access_token, encrypted_refresh_token: row.encrypted_refresh_token, token_expiry: row.token_expiry };
