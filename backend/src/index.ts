@@ -88,8 +88,8 @@ async function cors(request: Request, env: Env, response: Response) {
     headers.set("access-control-allow-credentials", "true");
     headers.set("vary", "Origin");
   }
-  headers.set("access-control-allow-methods", "GET,POST,OPTIONS");
-  headers.set("access-control-allow-headers", "content-type, content-range, x-upload-id");
+  headers.set("access-control-allow-methods", "GET,POST,DELETE,OPTIONS");
+  headers.set("access-control-allow-headers", "content-type, x-upload-id, x-upload-offset");
   return new Response(response.body, { status: response.status, headers });
 }
 async function beginOAuth(request: Request, env: Env, intent: "login" | "link") {
