@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   Activity, ArrowUpFromLine, Bell, ChevronDown, CircleHelp, Cloud, File,
   FileImage, FileText, Film, Folder, HardDrive, Home, LayoutGrid, MoreHorizontal,
-  Plus, Search, Settings, ShieldCheck, Star, Trash2, UploadCloud, X, Sun, Moon,
+  Plus, Search, Settings, ShieldCheck, Star, Trash2, UploadCloud, X, Sun, Moon, Menu,
 } from 'lucide-react';
 
 const primary = [
@@ -24,6 +24,7 @@ function App() {
     return next;
   });
   const [active, setActive] = useState('Dashboard');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showConnect, setShowConnect] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [query, setQuery] = useState('');
@@ -32,22 +33,24 @@ function App() {
   }).format(new Date()).toUpperCase();
 
   return <div className={`app-shell ${theme}-theme`}>
-    <aside className="sidebar">
+    {mobileNavOpen && <button className="mobile-nav-backdrop" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
+    <aside className={`sidebar ${mobileNavOpen ? 'mobile-open' : ''}`}>
       <div className="brand"><div className="brand-mark"><Cloud size={21} /></div><span>cloud<span className="brand-light">merge</span></span></div>
       <button className="workspace-switch"><div className="workspace-avatar">C</div><span><b>My workspace</b><small>Personal account</small></span><ChevronDown size={15} /></button>
       <button className="add-drive" onClick={() => setShowConnect(true)}><Plus size={17} /> Add Google Drive</button>
       <div className="nav-label">WORKSPACE</div>
-      <nav>{primary.map(item => <button key={item.label} className={active === item.label ? 'nav-item active' : 'nav-item'} onClick={() => setActive(item.label)}><item.icon size={17} />{item.label}</button>)}</nav>
+      <nav>{primary.map(item => <button key={item.label} className={active === item.label ? 'nav-item active' : 'nav-item'} onClick={() => { setActive(item.label); setMobileNavOpen(false); }}><item.icon size={17} />{item.label}</button>)}</nav>
       <div className="nav-label nav-label-spaced">LIBRARY</div>
       <nav>{secondary.map(item => <button key={item.label} className={active === item.label ? 'nav-item active' : 'nav-item'} onClick={() => setActive(item.label)}><item.icon size={17} />{item.label}</button>)}</nav>
       <div className="sidebar-bottom">
-        <button className="nav-item" onClick={() => setActive('Settings')}><Settings size={17} />Settings</button>
+        <button className="nav-item" onClick={() => { setActive('Settings'); setMobileNavOpen(false); }}><Settings size={17} />Settings</button>
         <div className="help-card"><div className="help-icon"><CircleHelp size={17} /></div><b>Need a hand?</b><p>Learn how CloudMerge works.</p><button onClick={() => setActive('Help center')}>Visit help center ↗</button></div>
         <div className="profile-row"><div className="profile-avatar">U</div><span><b>Your account</b><small>Free workspace</small></span><MoreHorizontal size={18} /></div>
       </div>
     </aside>
     <main className="main-area">
       <header className="topbar">
+        <button className="mobile-menu-button" aria-label="Open navigation" onClick={() => setMobileNavOpen(true)}><Menu size={20} /></button>
         <div className="breadcrumb">Workspace <span>/</span> <b>{active}</b></div>
         <div className="top-actions"><div className="search-wrap"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search files and folders" /></div><button className="icon-button theme-toggle" onClick={toggleTheme} aria-label="Toggle dark and light mode" title="Toggle dark and light mode">{theme === "light" ? <Moon size={18} /> : <Sun size={18} />}</button><button className="icon-button" aria-label="Notifications"><Bell size={18} /></button><div className="top-avatar">U</div></div>
       </header>
