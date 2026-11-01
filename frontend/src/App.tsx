@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, ArrowUpFromLine, Bell, ChevronDown, CircleHelp, Cloud, File,
   FileImage, FileText, Film, Folder, HardDrive, Home, LayoutGrid, MoreHorizontal,
@@ -44,23 +44,63 @@ function App() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [uploadMessage, setUploadMessage] = useState('');
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadPaused, setUploadPaused] = useState(false);
+  const uploadIdRef = useRef<string | null>(null);
+  const pauseUploadRef = useRef(false);
+  const cancelUploadRef = useRef(false);
   const uploadSelectedFile = async () => {
     if (!selectedFile || uploading) return;
-    setUploading(true); setUploadError(''); setUploadMessage('');
+    setUploading(true); setUploadError(''); setUploadMessage(''); pauseUploadRef.current = false; cancelUploadRef.current = false; setUploadPaused(false);
     try {
-      const form = new FormData();
-      form.append('file', selectedFile);
-      const result = await fetch(API_BASE + '/api/uploads', { method: 'POST', body: form, credentials: 'include' });
-      const data = await result.json() as { error?: string; uploadedTo?: string; file?: DriveFile };
-      if (!result.ok) throw new Error(data.error || 'Upload failed.');
-      setUploadMessage('Uploaded ' + (data.file?.name || selectedFile.name) + ' to ' + (data.uploadedTo || 'your Google Drive') + '.');
-      setSelectedFile(null);
-      await loadAccountData();
-      if (active === 'All files') await loadFiles();
-    } catch (error) {
-      setUploadError(error instanceof Error ? error.message : 'Upload failed. Please try again.');
-    } finally { setUploading(false); }
+      let uploadId = uploadIdRef.current;
+      let offset = 0;
+      const chunkSize = 8 * 1024 * 1024;
+      if (uploadId) {
+        const sr = await fetch(API_BASE + '/api/uploads/resumable/status?id=' + encodeURIComponent(uploadId), { credentials: 'include' });
+        if (!sr.ok) throw new Error('Upload session expired. Select the file again.');
+        const st = await sr.json() as { uploadedBytes?: number; size?: number; status?: string };
+        if (st.size !== selectedFile.size || st.status !== 'uploading') throw new Error('Upload session cannot be resumed. Select the file again.');
+        offset = Number(st.uploadedBytes || 0);
+      } else {
+        const sr = await fetch(API_BASE + '/api/uploads/resumable/start', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: selectedFile.name, mimeType: selectedFile.type || 'application/octet-stream', size: selectedFile.size }) });
+        const st = await sr.json() as { error?: string; uploadId?: string };
+        if (!sr.ok || !st.uploadId) throw new Error(st.error || 'Could not start upload.');
+        uploadId = st.uploadId; uploadIdRef.current = uploadId;
+      }
+      while (offset < selectedFile.size) {
+        if (cancelUploadRef.current) return;
+        if (pauseUploadRef.current) { setUploadPaused(true); setUploading(false); return; }
+        const end = Math.min(offset + chunkSize, selectedFile.size) - 1;
+        const chunk = selectedFile.slice(offset, end + 1);
+        let sent = false; let lastError = 'Network error. Please retry.';
+        for (let attempt = 0; attempt < 3 && !sent; attempt++) {
+          try {
+            const r = await fetch(API_BASE + '/api/uploads/resumable/chunk', { method: 'POST', credentials: 'include', headers: { 'X-Upload-Id': uploadId, 'Content-Range': 'bytes ' + offset + '-' + end + '/' + selectedFile.size, 'Content-Type': 'application/octet-stream' }, body: chunk });
+            const d = await r.json() as { error?: string; complete?: boolean; nextOffset?: number; uploadedTo?: string; file?: DriveFile };
+            if (!r.ok) throw new Error(d.error || 'Chunk upload failed.');
+            offset = Number(d.nextOffset ?? end + 1); setUploadProgress(Math.min(100, Math.floor(offset / selectedFile.size * 100))); sent = true;
+            if (d.complete) {
+              setUploadMessage('Uploaded ' + (d.file?.name || selectedFile.name) + ' to ' + (d.uploadedTo || 'Google Drive') + '.');
+              setUploadProgress(100); setSelectedFile(null); uploadIdRef.current = null; setUploading(false);
+              await loadAccountData(); if (active === 'All files') await loadFiles(); return;
+            }
+          } catch (err) {
+            lastError = err instanceof Error ? err.message : lastError;
+            const status = await fetch(API_BASE + '/api/uploads/resumable/status?id=' + encodeURIComponent(uploadId), { credentials: 'include' });
+            if (status.ok) { const st = await status.json() as { uploadedBytes?: number }; if (Number(st.uploadedBytes || 0) > offset) { offset = Number(st.uploadedBytes); sent = true; } }
+            if (!sent && attempt < 2) await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+          }
+        }
+        if (cancelUploadRef.current) return;
+        if (pauseUploadRef.current) { setUploadPaused(true); setUploading(false); return; }
+        if (!sent) throw new Error(lastError + ' Completed chunks are retained; retry the upload.');
+      }
+      setUploading(false);
+    } catch (err) { setUploadError(err instanceof Error ? err.message : 'Upload failed.'); setUploading(false); }
   };
+  const pauseUpload = () => { pauseUploadRef.current = true; setUploadPaused(true); };
+  const cancelUpload = async () => { cancelUploadRef.current = true; const id = uploadIdRef.current; if (id) await fetch(API_BASE + '/api/uploads/resumable/cancel?id=' + encodeURIComponent(id), { method: 'POST', credentials: 'include' }); uploadIdRef.current = null; setSelectedFile(null); setUploadProgress(0); setUploadPaused(false); setUploading(false); setUploadError(''); setUploadMessage(''); };
 
   const [files, setFiles] = useState<DriveFile[]>([]);
   const [loadingFiles, setLoadingFiles] = useState(false);
