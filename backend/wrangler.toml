@@ -10,5 +10,5 @@ database_id = "54058525-c00a-40c9-b0c0-e5263a4644dd"
 [vars]
 APP_ENV = "production"
 FRONTEND_URL = "https://cloudmerge.vercel.app"
-# Set GOOGLE_REDIRECT_URI after the first Worker deployment, using:
-# https://<your-worker-subdomain>.workers.dev/api/auth/google/callback
+GOOGLE_CLIENT_ID = "1009585050383-85cnpq2arsul2hfj93edh904o6s3d94r.apps.googleusercontent.com"
+GOOGLE_REDIRECT_URI = "https://cloudmerge-api.mr-sampath321.workers.dev/api/auth/google/callback"
