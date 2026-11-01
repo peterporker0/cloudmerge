@@ -340,3 +340,27 @@ html{scroll-behavior:smooth}
 .dark-theme .drive-connected-status{background:#18392e;color:#8dd1ad}
 .dark-theme .api-error{background:#351f27;border-color:#5a343d;color:#f0b4bd}
 @media(max-width:760px){.connected-drive-card{padding:14px 12px;gap:10px}.connected-drive-avatar{width:37px;height:37px;flex-basis:37px}.drive-connected-status{font-size:9px;padding:5px 7px}}
+
+
+/* Unified All Files browser */
+.file-browser{margin:8px 0 32px;padding:22px;background:var(--cm-surface);border:1px solid var(--cm-line);border-radius:16px;box-shadow:var(--cm-shadow);color:var(--cm-ink)}
+.file-browser-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.file-browser-heading h2{margin:0 0 5px;font-size:19px;color:var(--cm-ink)}
+.file-browser-heading p{margin:0;color:var(--cm-muted);font-size:12px}
+.file-breadcrumb{display:flex;flex-wrap:wrap;gap:5px;margin:20px 0 12px;color:var(--cm-muted);font-size:12px}
+.file-breadcrumb button,.file-name-button{border:0;background:none;color:#6684c2;cursor:pointer;padding:0;font:inherit}
+.file-table-wrap{width:100%;overflow-x:auto}
+.file-table{width:100%;border-collapse:collapse;min-width:660px;text-align:left}
+.file-table th{padding:12px 10px;color:var(--cm-muted);font-size:10px;font-weight:600;border-bottom:1px solid var(--cm-line);white-space:nowrap}
+.file-table td{padding:13px 10px;border-bottom:1px solid var(--cm-line);font-size:11px;color:var(--cm-ink)}
+.file-table tbody tr:hover{background:rgba(112,139,190,.07)}
+.file-name-cell{display:flex;align-items:center;gap:10px;min-width:210px}
+.file-name-cell svg{flex:0 0 auto;color:#718bbb}
+.file-name-button,.file-name-link{font-size:11px;color:var(--cm-ink);text-decoration:none;text-align:left;overflow-wrap:anywhere}
+.file-name-button:hover,.file-name-link:hover{text-decoration:underline;color:#6684c2}
+.file-owner{color:var(--cm-muted);font-size:10px}
+.file-empty-state{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;color:var(--cm-muted);font-size:12px;text-align:center}
+.file-empty-state b{color:var(--cm-ink);font-size:14px}
+.file-browser-footnote{margin-top:14px;color:var(--cm-muted);font-size:10px}
+.dark-theme .file-table tbody tr:hover{background:rgba(133,159,210,.08)}
+@media(max-width:760px){.file-browser{padding:15px 12px;margin-top:4px}.file-browser-heading h2{font-size:16px}.file-browser-heading p{font-size:10px}.file-browser-heading .button-secondary{font-size:10px;padding:8px}.file-table{min-width:620px}}
