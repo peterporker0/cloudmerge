@@ -1,0 +1,74 @@
+import { useState } from 'react';
+import {
+  Activity, ArrowUpFromLine, Bell, ChevronDown, CircleHelp, Cloud, File,
+  FileImage, FileText, Film, Folder, HardDrive, Home, LayoutGrid, MoreHorizontal,
+  Plus, Search, Settings, ShieldCheck, Star, Trash2, UploadCloud, X,
+} from 'lucide-react';
+
+const primary = [
+  { label: 'Dashboard', icon: Home }, { label: 'All files', icon: LayoutGrid },
+  { label: 'My folders', icon: Folder }, { label: 'Videos', icon: Film },
+  { label: 'Images', icon: FileImage }, { label: 'Documents', icon: FileText },
+  { label: 'Other files', icon: File },
+];
+const secondary = [
+  { label: 'Recent files', icon: Activity }, { label: 'Starred', icon: Star },
+  { label: 'Trash', icon: Trash2 }, { label: 'Connected drives', icon: HardDrive },
+];
+
+function App() {
+  const [active, setActive] = useState('Dashboard');
+  const [showConnect, setShowConnect] = useState(false);
+  const [showUpload, setShowUpload] = useState(false);
+  const [query, setQuery] = useState('');
+  const today = new Intl.DateTimeFormat('en-US', {
+    weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
+  }).format(new Date()).toUpperCase();
+
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark"><Cloud size={21} /></div><span>cloud<span className="brand-light">merge</span></span></div>
+      <button className="workspace-switch"><div className="workspace-avatar">C</div><span><b>My workspace</b><small>Personal account</small></span><ChevronDown size={15} /></button>
+      <button className="add-drive" onClick={() => setShowConnect(true)}><Plus size={17} /> Add Google Drive</button>
+      <div className="nav-label">WORKSPACE</div>
+      <nav>{primary.map(item => <button key={item.label} className={active === item.label ? 'nav-item active' : 'nav-item'} onClick={() => setActive(item.label)}><item.icon size={17} />{item.label}</button>)}</nav>
+      <div className="nav-label nav-label-spaced">LIBRARY</div>
+      <nav>{secondary.map(item => <button key={item.label} className={active === item.label ? 'nav-item active' : 'nav-item'} onClick={() => setActive(item.label)}><item.icon size={17} />{item.label}</button>)}</nav>
+      <div className="sidebar-bottom">
+        <button className="nav-item" onClick={() => setActive('Settings')}><Settings size={17} />Settings</button>
+        <div className="help-card"><div className="help-icon"><CircleHelp size={17} /></div><b>Need a hand?</b><p>Learn how CloudMerge works.</p><button onClick={() => setActive('Help center')}>Visit help center ↗</button></div>
+        <div className="profile-row"><div className="profile-avatar">U</div><span><b>Your account</b><small>Free workspace</small></span><MoreHorizontal size={18} /></div>
+      </div>
+    </aside>
+    <main className="main-area">
+      <header className="topbar">
+        <div className="breadcrumb">Workspace <span>/</span> <b>{active}</b></div>
+        <div className="top-actions"><div className="search-wrap"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search files and folders" /></div><button className="icon-button" aria-label="Notifications"><Bell size={18} /></button><div className="top-avatar">U</div></div>
+      </header>
+      <div className="content">
+        <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>Good morning <span className="wave">✦</span></h1><p className="subheading">Your files, all in one place.</p></div><div className="heading-actions"><button className="button-secondary" onClick={() => setShowConnect(true)}><Plus size={16} /> Add Google Drive</button><button className="button-primary" onClick={() => setShowUpload(true)}><ArrowUpFromLine size={16} /> Upload files</button></div></div>
+        <section className="storage-panel">
+          <div className="storage-main"><div className="section-kicker"><span className="status-dot" /> STORAGE OVERVIEW</div><div className="storage-number">— <span>GB</span></div><p className="muted">Connect a Google Drive to see your combined storage.</p><div className="storage-bar"><span /></div><div className="storage-legend"><span><i className="legend-used" /> Used <b>—</b></span><span><i className="legend-free" /> Available <b>—</b></span><span className="legend-right">Live account data</span></div></div>
+          <div className="storage-divider" /><div className="storage-stats">
+            <div className="stat-row"><div className="stat-icon blue"><HardDrive size={17} /></div><div><small>Connected drives</small><b>0 <em>accounts</em></b></div></div>
+            <div className="stat-row"><div className="stat-icon violet"><File size={17} /></div><div><small>Total files</small><b>0 <em>files</em></b></div></div>
+            <div className="stat-row"><div className="stat-icon green"><Folder size={17} /></div><div><small>Total folders</small><b>0 <em>folders</em></b></div></div>
+          </div>
+        </section>
+        <div className="section-header"><div><h2>Connected drives</h2><p>Manage all your Google accounts from one place.</p></div><button className="text-button" onClick={() => setActive('Connected drives')}>View all →</button></div>
+        <section className="empty-drives"><div className="empty-illustration"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="drive-stack"><div className="drive-top"><Cloud size={25} /></div><div className="drive-base" /></div><div className="plus-bubble"><Plus size={15} /></div></div><h3>Your cloud starts here</h3><p>Connect your first Google Drive account to bring your storage together. You can add more accounts anytime.</p><button className="button-primary" onClick={() => setShowConnect(true)}><Plus size={16} /> Connect Google Drive</button><div className="secure-note"><ShieldCheck size={14} /> Your files stay in your Google Drive accounts</div></section>
+        <div className="section-header files-heading"><div><h2>Quick access</h2><p>Pick up where you left off.</p></div></div>
+        <section className="quick-grid">
+          <div className="quick-card"><div className="quick-icon video"><Film size={19} /></div><div><b>Videos</b><small>0 files</small></div><span>→</span></div>
+          <div className="quick-card"><div className="quick-icon image"><FileImage size={19} /></div><div><b>Images</b><small>0 files</small></div><span>→</span></div>
+          <div className="quick-card"><div className="quick-icon docs"><FileText size={19} /></div><div><b>Documents</b><small>0 files</small></div><span>→</span></div>
+          <div className="quick-card"><div className="quick-icon starred"><Star size={19} /></div><div><b>Starred</b><small>0 files</small></div><span>→</span></div>
+        </section>
+        <footer>CloudMerge <span>·</span> One dashboard. Multiple drives. <span className="footer-right">Storage data appears after connecting an account.</span></footer>
+      </div>
+    </main>
+    {showConnect && <div className="modal-backdrop" onClick={() => setShowConnect(false)}><div className="modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowConnect(false)} aria-label="Close"><X size={18} /></button><div className="modal-symbol"><Cloud size={25} /></div><h2>Connect a Google Drive</h2><p>Authorize a Google account to view its storage and manage files from CloudMerge.</p><div className="permission-note"><ShieldCheck size={17} /><span><b>Secure Google authorization</b><small>You'll be redirected to Google's official sign-in and consent screen. No password is shared with CloudMerge.</small></span></div><button className="button-primary full" disabled>Continue with Google ↗</button><small className="modal-footnote">Google OAuth setup is required before accounts can be connected.</small></div></div>}
+    {showUpload && <div className="modal-backdrop" onClick={() => setShowUpload(false)}><div className="modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowUpload(false)} aria-label="Close"><X size={18} /></button><div className="modal-symbol upload-symbol"><UploadCloud size={25} /></div><h2>Upload your files</h2><p>Connect at least one Google Drive before uploading. Files will be stored directly in your selected Drive.</p><div className="upload-placeholder"><ArrowUpFromLine size={22} /><b>Ready when your drives are connected</b><small>No files are uploaded to CloudMerge servers.</small></div><button className="button-primary full" onClick={() => { setShowUpload(false); setShowConnect(true); }}><Plus size={16} /> Connect a Google Drive</button></div></div>}
+  </div>;
+}
+export default App;
