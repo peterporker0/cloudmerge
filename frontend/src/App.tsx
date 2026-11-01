@@ -155,7 +155,8 @@ function App() {
           else {updateQueueItem(item.id,{status:'cancelled'});}
         } catch(err) {
           const message=err instanceof Error?err.message:'Upload failed.';
-          await saveLocalUpload({...item,status:'failed',error:message});
+          const saved=(await getLocalUploads()).find(row=>row.id===item.id);
+          if(saved) await saveLocalUpload({...saved,status:'failed',error:message});
           updateQueueItem(item.id,{status:'failed',error:message});
           setUploadError(item.file.name+': '+message);
         }
