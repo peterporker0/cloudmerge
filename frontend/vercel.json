@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://cloudmerge-api.mr-sampath321.workers.dev/api/:path*"
+    }
+  ]
+}
